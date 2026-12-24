@@ -1,0 +1,55 @@
+name: sitka
+
+x-api: &api
+  image: ${SITKA_API_IMAGE:-sitka-api:dev}
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+
+services:
+  # Вбудована БД. Для власної приберіть профіль bundled-db у .env.
+  db:
+    profiles: [bundled-db]
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sitka
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sitka]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    <<: *api
+    restart: "no"
+    command: [node, dist/src/cli.js, migrate]
+    environment:
+      DATABASE_URL: ${MIGRATE_DATABASE_URL:-postgres://sitka:${DB_PASSWORD:-}@db/sitka}
+      MANAGE_DB_ROLES: ${MANAGE_DB_ROLES:-true}
+      PUBLIC_DB_PASSWORD: ${PUBLIC_DB_PASSWORD:-}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-}
+    depends_on:
+      db: {condition: service_healthy, required: false}
+
+  api-public:
+    <<: *api
+    command: [node, dist/src/main-public.js]
+    environment:
+      DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://sitka_public:${PUBLIC_DB_PASSWORD:-}@db/sitka}
+    ports: ["127.0.0.1:${PUBLIC_PORT:-8420}:3000"]
+
+  # Адмінський контур. Не публікуйте цей порт в інтернет.
+  api-admin:
+    <<: *api
+    command: [node, dist/src/main-admin.js]
+    environment:
+      DATABASE_URL: ${ADMIN_DATABASE_URL:-postgres://sitka_admin:${ADMIN_DB_PASSWORD:-}@db/sitka}
+    ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
+
+volumes:
+  db:

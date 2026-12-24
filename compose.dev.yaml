@@ -1,0 +1,26 @@
+# Інструменти розробки: БД для тестів (у пам'яті) та контейнер з Go.
+name: sitka-dev
+services:
+  testdb:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: sitka
+      POSTGRES_PASSWORD: sitka
+    tmpfs: [/var/lib/postgresql]
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sitka]
+      interval: 1s
+      retries: 30
+  go:
+    image: golang:1.27
+    init: true
+    command: [sleep, infinity]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    working_dir: /src/core
+    environment:
+      HOME: /src/.cache
+      GOFLAGS: -buildvcs=false
+      GOMODCACHE: /src/.cache/mod
+      GOCACHE: /src/.cache/build
+    volumes: [".:/src"]

@@ -1,0 +1,7 @@
+.cache/
+bin/
+dist/
+.next/
+out/
+node_modules/
+.env
