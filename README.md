@@ -3,7 +3,7 @@
 Self-hosted керування мережами WireGuard з кількома акаунтами й мережами одночасно.
 Рішення та план: [docs/architecture.md](docs/architecture.md).
 
-> Ранній етап: є сервер і CLI, VPN-тунелю ще немає.
+> Ранній етап: тунелі працюють на Linux, якщо пристрої бачать один одного без NAT.
 
 ## Запуск сервера
 
@@ -17,13 +17,19 @@ printf '%s\n' 'ПАРОЛЬ' | docker compose run --rm -T --no-deps migrate \
 
 Публічний API: `localhost:8420`, адмінський: `localhost:8421`.
 
-## CLI
+## Клієнт для Linux
 
 ```sh
 make cli
-bin/sitka login http://localhost:8420 you@example.com   # повторіть для інших акаунтів
-bin/sitka networks                                      # мережі всіх акаунтів
+sudo bin/sitkad                                  # демон: акаунти, ключі, тунелі
+sudo bin/sitka login https://vpn.example.com you@example.com   # повторіть для інших акаунтів
+sudo bin/sitka networks                          # мережі всіх акаунтів
+sudo bin/sitka up office                         # інші мережі лишаються підключеними
+sudo bin/sitka status
 ```
+
+Щоб працювати без `sudo`, створіть групу `sitka` до запуску демона й додайте себе до неї.
+Члени групи керують усіма акаунтами демона. Приклад служби systemd: `deploy/linux/sitkad.service`.
 
 ## Розробка
 
@@ -32,4 +38,5 @@ bin/sitka networks                                      # мережі всіх 
 ```sh
 pnpm install
 make -j2 test
+make e2e        # справжні тунелі між контейнерами
 ```

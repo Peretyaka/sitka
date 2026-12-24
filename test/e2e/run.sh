@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# End-to-end test: one device in two networks with the same address range.
+set -euo pipefail
+cd "$(dirname "$0")"
+dc() { docker compose "$@"; }
+finish() {
+  code=$?
+  [ $code = 0 ] || dc logs --tail 20 alice bob carol api-public || true
+  dc down -t 2 >/dev/null 2>&1 || true
+  exit $code
+}
+trap finish EXIT
+step() { echo "== $*"; }
+die() { echo "FAIL: $*" >&2; exit 1; }
+retry() { for _ in $(seq 20); do "$@" >/dev/null 2>&1 && return; sleep 1; done; die "timed out: $*"; }
+on() { local node=$1; shift; dc exec -T "$node" "$@"; }
+sitka() { local node=$1; shift; on "$node" /sitka/sitka "$@"; }
+
+PASS=correct-horse
+ADMIN=http://127.0.0.1:18421
+api() { curl -fsS -X "$1" "$ADMIN/v1$2" -H "authorization: Bearer ${TOKEN:-}" -H 'content-type: application/json' ${3:+-d "$3"}; }
+
+step "start"
+dc up -d 2>/dev/null
+retry curl -fsS "$ADMIN/healthz"
+retry on alice wget -qO- http://api-public:3000/healthz
+printf '%s\n' "$PASS" | dc run -T --rm --no-deps migrate node dist/src/cli.js create-admin root@example.com first >/dev/null 2>&1
+TOKEN=$(api POST /login "{\"email\":\"root@example.com\",\"password\":\"$PASS\"}" | jq -r .token)
+ORG1=$(api GET /me | jq -r '.organizations[0].id')
+ORG2=$(api POST /platform/organizations '{"name":"second"}' | jq -r .id)
+grant() { # org network email -> user id
+  local id; id=$(api POST "/organizations/$1/members" "{\"email\":\"$3\",\"password\":\"$PASS\"}" | jq -r .id)
+  api PUT "/organizations/$1/network-users/$2/$id" >/dev/null; echo "$id"
+}
+NET1=$(api POST "/organizations/$ORG1/networks" '{"name":"office","cidr":"10.7.0.0/24"}' | jq -r .id)
+NET2=$(api POST "/organizations/$ORG2/networks" '{"name":"office","cidr":"10.7.0.0/24"}' | jq -r .id)
+BOB=$(grant "$ORG1" "$NET1" bob@example.com)
+grant "$ORG2" "$NET2" carol@example.com >/dev/null
+grant "$ORG1" "$NET1" alice@home.example >/dev/null
+grant "$ORG2" "$NET2" alice@work.example >/dev/null
+
+step "sign in and connect"
+login() { printf '%s\n' "$PASS" | sitka "$1" login http://api-public:3000 "$2"; }
+login bob bob@example.com; login carol carol@example.com
+login alice alice@home.example; login alice alice@work.example
+sitka bob up office; sitka carol up office
+if sitka alice up office 2>/dev/null; then die "an ambiguous name was accepted"; fi
+sitka alice up first/office; sitka alice up second/office
+
+step "both networks at once, bob and carol both own 10.7.0.1"
+on bob ip -4 addr show sitka0 | grep -q 'inet 10.7.0.1/32' || die "bob's address"
+on carol ip -4 addr show sitka0 | grep -q 'inet 10.7.0.1/32' || die "carol's address"
+retry on alice ping -c1 -W1 10.7.0.1
+retry on alice ping -c1 -W1 100.64.0.1
+for n in bob carol; do
+  on $n sh -c "mkdir -p /www && hostname > /www/name && dd if=/dev/urandom of=/www/big bs=1M count=50 2>/dev/null && httpd -h /www"
+done
+[ "$(on alice wget -qO- http://10.7.0.1/name)" = bob ] || die "10.7.0.1 is not bob"
+[ "$(on alice wget -qO- http://100.64.0.1/name)" = carol ] || die "100.64.0.1 is not carol"
+on alice httpd -h /etc
+on carol wget -qO- http://10.7.0.2/hostname | grep -qx alice || die "carol cannot open a connection to alice"
+
+step "large transfers in parallel"
+for pair in bob:10.7.0.1 carol:100.64.0.1; do
+  (
+    want=$(on "${pair%:*}" sha256sum /www/big | cut -d' ' -f1)
+    got=$(on alice sh -c "wget -qO- http://${pair#*:}/big | sha256sum" | cut -d' ' -f1)
+    [ "$want" = "$got" ] || die "data from ${pair%:*} is corrupted"
+  ) & pids+=($!)
+done
+for p in "${pids[@]}"; do wait "$p"; done
+on alice ping -c2 -W1 -s 3000 100.64.0.1 >/dev/null || die "fragmented packets"
+sitka alice status
+
+step "restart keeps networks and addresses"
+dc restart -t 3 alice 2>/dev/null
+retry on alice ping -c1 -W1 100.64.0.1
+retry on alice ping -c1 -W1 10.7.0.1
+[ "$(on alice wget -qO- http://100.64.0.1/name)" = carol ] || die "addresses changed after a restart"
+
+step "server outage does not break tunnels"
+dc stop -t 1 api-public 2>/dev/null; sleep 7
+on alice ping -c1 -W1 10.7.0.1 >/dev/null || die "tunnel stopped with the server"
+dc start api-public 2>/dev/null
+retry on alice wget -qO- http://api-public:3000/healthz
+
+step "revoked access cuts one network only"
+api DELETE "/organizations/$ORG1/network-users/$NET1/$BOB" >/dev/null
+gone() { ! on alice ping -c1 -W1 10.7.0.1; }
+retry gone
+no_iface() { ! on bob ip route | grep -q sitka0; }
+retry no_iface
+on alice ping -c1 -W1 100.64.0.1 >/dev/null || die "the other network was affected"
+
+step "down and logout"
+sitka alice down second/office
+if on alice ip route | grep -q 100.64; then die "route is still there"; fi
+sitka alice logout http://api-public:3000 alice@work.example
+sitka alice accounts | grep -q work.example && die "account is still there"
+echo PASS

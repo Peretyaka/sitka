@@ -67,7 +67,13 @@ test('group access is granted and revoked', async () => {
   const again = await call(pub, token, 'POST', join, { name: 'renamed', public_key: k });
   assert.equal(first.ip, '10.7.0.1');
   assert.equal(again.id, first.id);
-  assert.deepEqual((await call(pub, token, 'GET', netmap)).nodes.map((n: any) => n.name), ['renamed']);
+  const endpoints = `/v1/nodes/${first.id}/endpoints`;
+  await call(pub, token, 'PUT', endpoints, { endpoints: ['192.0.2.1:51820', '[2001:db8::1]:51820'] });
+  for (const bad of ['example.com:1', '192.0.2.1', '192.0.2.1:70000', '[192.0.2.1]:1', '2001:db8::1:1', '1.1.1.1:1\nx']) {
+    await call(pub, token, 'PUT', endpoints, { endpoints: [bad] }, 400);
+  }
+  const nodes = (await call(pub, token, 'GET', netmap)).nodes;
+  assert.deepEqual(nodes.map((n: any) => [n.name, n.endpoints.length]), [['renamed', 2]]);
   assert.equal((await call(pub, token, 'GET', '/v1/networks'))[0].organization, 'acme');
 
   // Organization owners get no implicit network access.
@@ -75,10 +81,12 @@ test('group access is granted and revoked', async () => {
   await call(pub, rootClient, 'GET', netmap, undefined, 404);
   const rootId = (await call(adm, root, 'GET', '/v1/me')).id;
   await call(adm, root, 'PUT', `${org}/network-users/${net}/${rootId}`);
+  await call(pub, rootClient, 'PUT', endpoints, { endpoints: [] }, 404);
   await call(pub, rootClient, 'POST', join, { name: 'stolen', public_key: k }, 409);
 
   await call(adm, root, 'DELETE', `${org}/group-members/${group}/${bob}`);
   await call(pub, token, 'GET', netmap, undefined, 404);
+  await call(pub, token, 'PUT', endpoints, { endpoints: [] }, 404);
   assert.deepEqual((await call(pub, rootClient, 'GET', netmap)).nodes, []);
 
   await call(adm, root, 'PUT', `/v1/platform/users/${bob}/disabled`);

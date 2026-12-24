@@ -4,7 +4,7 @@ GRANT USAGE ON SCHEMA public TO sitka_public, sitka_admin;
 
 GRANT SELECT ON users, organizations, networks, nodes, network_access, active_nodes TO sitka_public;
 GRANT SELECT, INSERT, DELETE ON sessions TO sitka_public;
-GRANT INSERT, UPDATE (name) ON nodes TO sitka_public;
+GRANT INSERT, UPDATE (name, endpoints) ON nodes TO sitka_public;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     users, admin_sessions, organizations, organization_members, groups, group_members,

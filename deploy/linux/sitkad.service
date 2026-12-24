@@ -1,0 +1,20 @@
+[Unit]
+Description=Sitka VPN daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/sitkad
+Restart=on-failure
+StateDirectory=sitka
+StateDirectoryMode=0700
+RuntimeDirectory=sitka
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN
+DeviceAllow=/dev/net/tun rw
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

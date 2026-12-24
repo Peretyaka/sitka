@@ -1,5 +1,6 @@
+import { isIP } from 'node:net';
 import {
-  Body, ConflictException, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, UseGuards,
+  Body, ConflictException, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { sql } from 'kysely';
@@ -16,6 +17,14 @@ const joinInput = z.object({
     return raw.length === 32 && raw.toString('base64') === key;
   }, 'must be a WireGuard public key'),
 });
+
+const endpoint = z.string().max(64).refine((value) => {
+  const match = /^(?:\[([^\]]+)\]|([^:]+)):(\d{1,5})$/.exec(value);
+  if (!match) return false;
+  const port = Number(match[3]);
+  return (match[1] ? isIP(match[1]) === 6 : isIP(match[2]!) === 4) && port > 0 && port < 65536;
+}, 'must be ip:port');
+const endpointsInput = z.object({ endpoints: z.array(endpoint).max(16) });
 
 @Controller('v1')
 export class LoginController {
@@ -79,12 +88,23 @@ export class ClientController {
     });
   }
 
+  /** Publishes the addresses at which peers may reach one of the caller's nodes. */
+  @Put('nodes/:id/endpoints')
+  async setEndpoints(@CurrentUser() user: User, @Param('id') id: string, @Body(new Validate(endpointsInput)) input: z.infer<typeof endpointsInput>) {
+    const row = await this.db.updateTable('nodes').set(input)
+      .where('id', '=', id).where('user_id', '=', user.id)
+      .where('network_id', 'in', this.db.selectFrom('network_access').select('network_id').where('user_id', '=', user.id))
+      .returning('id').executeTakeFirst();
+    if (!row) throw new NotFoundException('not found');
+    return {};
+  }
+
   @Get('networks/:id/netmap')
   async netmap(@CurrentUser() user: User, @Param('id') id: string) {
     const network = await this.accessible(this.db, user).where('networks.id', '=', id).executeTakeFirst();
     if (!network) throw new NotFoundException('not found');
     const nodes = await this.db.selectFrom('active_nodes')
-      .select(['id', 'name', 'user_email', 'public_key', 'ip'])
+      .select(['id', 'name', 'user_email', 'public_key', 'ip', 'endpoints'])
       .where('network_id', '=', id).orderBy('ip').execute();
     return { network, nodes };
   }

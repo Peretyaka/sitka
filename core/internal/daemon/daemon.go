@@ -1,0 +1,424 @@
+// Package daemon keeps WireGuard networks of several accounts up at once.
+package daemon
+
+import (
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"sitka/internal/client"
+	"sitka/internal/mux"
+)
+
+type Daemon struct {
+	path     string
+	insecure bool
+	hostname string
+	iface    iface
+	mux      *mux.Mux
+
+	ops sync.Mutex // serialises user operations
+
+	mu      sync.Mutex // guards the fields below; never held during network calls
+	state   state
+	tunnels map[*link]*tunnel
+	used    map[*link]netip.Prefix // local prefixes reserved by links
+}
+
+// Open creates the interface and restores networks that were up. insecure
+// permits plain HTTP servers and exists for tests.
+func Open(dir string, insecure bool) (*Daemon, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	d := &Daemon{
+		path: filepath.Join(dir, "state.json"), insecure: insecure,
+		tunnels: map[*link]*tunnel{}, used: map[*link]netip.Prefix{},
+	}
+	var err error
+	if d.state, err = loadState(d.path); err != nil {
+		return nil, fmt.Errorf("read state: %w", err)
+	}
+	if d.hostname, err = os.Hostname(); err != nil {
+		return nil, err
+	}
+	if d.iface, err = openIface(); err != nil {
+		return nil, err
+	}
+	d.mux = mux.New(d.iface.device())
+	for _, l := range d.state.Links {
+		if l.Up {
+			if _, err := d.start(l); err != nil {
+				slog.Error("cannot restore network", "network", l.Label, "err", err)
+			}
+		}
+	}
+	return d, nil
+}
+
+// Close stops all networks and removes the interface.
+func (d *Daemon) Close() error {
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	d.mu.Lock()
+	links := slices.Clone(d.state.Links)
+	d.mu.Unlock()
+	for _, l := range links {
+		d.stop(l)
+	}
+	return d.iface.device().Close()
+}
+
+func (d *Daemon) start(l *link) (*tunnel, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if t := d.tunnels[l]; t != nil {
+		return nil, errors.New("network is already up")
+	}
+	a, ok := d.state.account(l.Server, l.Email)
+	if !ok {
+		return nil, errors.New("not signed in")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t := &tunnel{d: d, link: l, account: a, cancel: cancel, first: make(chan error, 1), stopped: make(chan struct{})}
+	d.tunnels[l] = t
+	go t.run(ctx)
+	return t, nil
+}
+
+func (d *Daemon) stop(l *link) {
+	d.mu.Lock()
+	t := d.tunnels[l]
+	delete(d.tunnels, l)
+	d.mu.Unlock()
+	if t != nil {
+		t.cancel()
+		<-t.stopped
+	}
+	d.mu.Lock()
+	delete(d.used, l)
+	d.mu.Unlock()
+}
+
+// attach reserves a local prefix for a network and connects it to the interface.
+func (d *Daemon) attach(l *link, self netip.Addr, real netip.Prefix) (*mux.Port, netip.Prefix, error) {
+	taken, err := d.iface.occupied()
+	if err != nil {
+		return nil, netip.Prefix{}, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for other, p := range d.used {
+		if other != l {
+			taken = append(taken, p)
+		}
+	}
+	local, err := chooseLocal(real, l.Local, taken)
+	if err != nil {
+		return nil, local, err
+	}
+	port, err := d.mux.Attach(self, real, local)
+	if err != nil {
+		return nil, local, err
+	}
+	d.used[l] = local
+	if l.Local != local {
+		l.Local = local
+		if err := d.state.save(d.path); err != nil {
+			slog.Error("save state", "err", err)
+		}
+	}
+	return port, local, nil
+}
+
+func (d *Daemon) Login(ctx context.Context, server, email, password string) (client.Account, error) {
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	server, err := client.NormalizeServer(server, d.insecure)
+	if err != nil {
+		return client.Account{}, err
+	}
+	a, err := client.Login(ctx, server, email, password)
+	if err != nil {
+		return a, err
+	}
+	d.mu.Lock()
+	d.state.removeAccount(a.Server, a.Email)
+	d.state.Accounts = append(d.state.Accounts, a)
+	err = d.state.save(d.path)
+	links := d.links(a)
+	d.mu.Unlock()
+	// Running networks still hold the previous session.
+	for _, l := range links {
+		if l.Up {
+			d.stop(l)
+			if _, e := d.start(l); e != nil {
+				err = errors.Join(err, e)
+			}
+		}
+	}
+	a.Token = ""
+	return a, err
+}
+
+// links returns the networks of an account. The caller holds d.mu.
+func (d *Daemon) links(a client.Account) (out []*link) {
+	for _, l := range d.state.Links {
+		if l.Server == a.Server && l.Email == a.Email {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// Logout stops the account's networks and forgets its session and keys, even if
+// the server cannot be told.
+func (d *Daemon) Logout(ctx context.Context, server, email string) error {
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	server, err := client.NormalizeServer(server, d.insecure)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	a, ok := d.state.account(server, strings.ToLower(email))
+	links := d.links(a)
+	d.mu.Unlock()
+	if !ok {
+		return errors.New("no such account")
+	}
+	for _, l := range links {
+		d.stop(l)
+	}
+	if err := a.Logout(ctx); err != nil && !client.Denied(err) {
+		slog.Warn("the server did not end the session", "server", a.Server, "err", err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.state.removeAccount(a.Server, a.Email)
+	d.state.Links = slices.DeleteFunc(d.state.Links, func(l *link) bool { return slices.Contains(links, l) })
+	return d.state.save(d.path)
+}
+
+func (d *Daemon) Accounts() []client.Account {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := []client.Account{}
+	for _, a := range d.state.Accounts {
+		a.Token = "" // never leaves the daemon
+		out = append(out, a)
+	}
+	return out
+}
+
+// Available is a network that one of the accounts may join.
+type Available struct {
+	client.Network
+	Server string `json:"server"`
+	Email  string `json:"email"`
+	Up     bool   `json:"up"`
+}
+
+// Networks lists networks of every account. A server that fails is reported in
+// problems and does not hide the others.
+func (d *Daemon) Networks(ctx context.Context) (out []Available, problems []string) {
+	d.mu.Lock()
+	accounts := slices.Clone(d.state.Accounts)
+	up := map[[3]string]bool{}
+	for l := range d.tunnels {
+		up[[3]string{l.Server, l.Email, l.NetworkID}] = true
+	}
+	d.mu.Unlock()
+	for _, a := range accounts {
+		networks, err := a.Networks(ctx)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s (%s): %v", a.Server, a.Email, err))
+		}
+		for _, n := range networks {
+			out = append(out, Available{n, a.Server, a.Email, up[[3]string{a.Server, a.Email, n.ID}]})
+		}
+	}
+	return out, problems
+}
+
+// match reports whether a network is what the user asked for: a name,
+// organization/name, or id. email narrows the choice when it is not empty.
+func (n Available) match(name, email string) bool {
+	return (email == "" || strings.EqualFold(email, n.Email)) &&
+		(name == n.Name || name == n.Organization+"/"+n.Name || name == n.ID)
+}
+
+// Up joins a network and brings it up. If the server is temporarily
+// unreachable, the daemon keeps trying in the background.
+func (d *Daemon) Up(ctx context.Context, name, email string) (Status, error) {
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	all, problems := d.Networks(ctx)
+	all = slices.DeleteFunc(all, func(n Available) bool { return !n.match(name, email) })
+	if len(all) == 0 {
+		return Status{}, errors.New(strings.Join(append([]string{"no such network: " + name}, problems...), "\n"))
+	}
+	if len(all) > 1 {
+		msg := name + " is ambiguous, use organization/name and account:"
+		for _, n := range all {
+			msg += fmt.Sprintf("\n  %s/%s  %s  %s", n.Organization, n.Name, n.Email, n.Server)
+		}
+		return Status{}, errors.New(msg)
+	}
+	n := all[0]
+
+	d.mu.Lock()
+	i := slices.IndexFunc(d.state.Links, func(l *link) bool {
+		return l.Server == n.Server && l.Email == n.Email && l.NetworkID == n.ID
+	})
+	if i < 0 {
+		i = len(d.state.Links)
+		d.state.Links = append(d.state.Links, &link{Server: n.Server, Email: n.Email, NetworkID: n.ID, PrivateKey: newKey()})
+	}
+	l := d.state.Links[i]
+	l.Label = n.Organization + "/" + n.Name
+	d.mu.Unlock()
+
+	t, err := d.start(l)
+	if err != nil {
+		return Status{}, err
+	}
+	select {
+	case err = <-t.first:
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-time.After(20 * time.Second):
+		err = errors.New("still connecting")
+	}
+	if client.Denied(err) {
+		d.stop(l)
+		return Status{}, err
+	}
+	d.mu.Lock()
+	l.Up = true
+	saveErr := d.state.save(d.path)
+	d.mu.Unlock()
+	return t.status(), errors.Join(err, saveErr)
+}
+
+// Down stops a network. It works without the server.
+func (d *Daemon) Down(name, email string) error {
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	d.mu.Lock()
+	var found []*link
+	for _, l := range d.state.Links {
+		_, short, _ := strings.Cut(l.Label, "/")
+		if l.Up && (email == "" || strings.EqualFold(email, l.Email)) &&
+			(name == l.Label || name == short || name == l.NetworkID) {
+			found = append(found, l)
+		}
+	}
+	d.mu.Unlock()
+	switch len(found) {
+	case 0:
+		return errors.New("network is not up: " + name)
+	case 1:
+	default:
+		return errors.New(name + " is ambiguous, use organization/name and account")
+	}
+	d.stop(found[0])
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	found[0].Up = false
+	return d.state.save(d.path)
+}
+
+type PeerStatus struct {
+	Name      string     `json:"name"`
+	User      string     `json:"user"`
+	IP        netip.Addr `json:"ip"` // as seen by this host
+	Endpoint  string     `json:"endpoint"`
+	Connected bool       `json:"connected"`
+	Rx        int64      `json:"rx"`
+	Tx        int64      `json:"tx"`
+}
+
+type Status struct {
+	Network string       `json:"network"`
+	Server  string       `json:"server"`
+	Email   string       `json:"email"`
+	IP      netip.Addr   `json:"ip"`
+	Local   netip.Prefix `json:"local"`
+	Real    netip.Prefix `json:"real"` // differs from local if remapped
+	Error   string       `json:"error,omitempty"`
+	Peers   []PeerStatus `json:"peers"`
+}
+
+func (t *tunnel) status() Status {
+	s := Status{Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.err != nil {
+		s.Error = t.err.Error()
+	}
+	if t.dev == nil {
+		return s
+	}
+	s.IP, s.Local, s.Real = t.port.Self(), t.local, t.real
+	stats, _, err := t.stats()
+	if err != nil {
+		s.Error = err.Error()
+	}
+	for key, p := range t.peers {
+		st := stats[key]
+		s.Peers = append(s.Peers, PeerStatus{
+			Name: p.node.Name, User: p.node.UserEmail, IP: mux.Translate(p.node.IP, t.real, t.local),
+			Endpoint: st.Endpoint, Connected: time.Since(st.Handshake) < handshakeTTL, Rx: st.Rx, Tx: st.Tx,
+		})
+	}
+	slices.SortFunc(s.Peers, func(a, b PeerStatus) int { return a.IP.Compare(b.IP) })
+	return s
+}
+
+func (d *Daemon) Status() []Status {
+	d.mu.Lock()
+	var tunnels []*tunnel
+	for _, l := range d.state.Links {
+		if t := d.tunnels[l]; t != nil {
+			tunnels = append(tunnels, t)
+		}
+	}
+	d.mu.Unlock()
+	out := []Status{}
+	for _, t := range tunnels {
+		out = append(out, t.status())
+	}
+	return out
+}
+
+func newKey() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	b[0] &= 248 // the usual X25519 clamping, so the key matches `wg genkey`
+	b[31] = b[31]&127 | 64
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func decodeKey(s string) (private []byte, public string, err error) {
+	private, err = base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		return nil, "", err
+	}
+	k, err := ecdh.X25519().NewPrivateKey(private)
+	if err != nil {
+		return nil, "", err
+	}
+	return private, base64.StdEncoding.EncodeToString(k.PublicKey().Bytes()), nil
+}

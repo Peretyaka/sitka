@@ -1,4 +1,4 @@
-// Command sitka is the command-line client.
+// Command sitka controls the local sitkad daemon.
 package main
 
 import (
@@ -7,96 +7,127 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
 	"text/tabwriter"
 
 	"golang.org/x/term"
 
 	"sitka/internal/client"
+	"sitka/internal/daemon"
 )
 
 const usage = `usage:
-  sitka login SERVER EMAIL    sign in; repeat to add more accounts
-  sitka logout SERVER EMAIL   sign out of one account
-  sitka accounts              list signed-in accounts
-  sitka networks              list networks across all accounts`
+  sitka login SERVER EMAIL      sign in; repeat to add more accounts
+  sitka logout SERVER EMAIL     sign out of one account
+  sitka accounts                list signed-in accounts
+  sitka networks                list networks across all accounts
+  sitka up NETWORK [EMAIL]      connect to a network; others stay connected
+  sitka down NETWORK [EMAIL]    disconnect from a network
+  sitka status                  show connected networks and peers
+
+NETWORK is a name, organization/name, or id.`
 
 func main() {
-	if err := run(context.Background(), os.Args[1:]); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "sitka:", err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string) error {
-	store, err := client.DefaultStore()
-	if err != nil {
-		return err
+	if len(args) == 0 {
+		return errors.New(usage)
 	}
-	accounts, err := store.Load()
-	if err != nil {
-		return err
+	socket := os.Getenv("SITKA_SOCKET")
+	if socket == "" {
+		socket = daemon.DefaultSocket
 	}
+	call := func(in daemon.Request, out any) error { return daemon.Call(ctx, socket, args[0], in, out) }
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	defer tw.Flush()
 
-	switch {
-	case len(args) == 3 && args[0] == "login":
+	switch n := len(args) - 1; {
+	case args[0] == "login" && n == 2:
 		password, err := readPassword()
 		if err != nil {
 			return err
 		}
-		a, err := client.Login(ctx, args[1], args[2], password)
-		if err != nil {
-			return err
-		}
-		if err := store.Put(a); err != nil {
+		var a client.Account
+		if err := call(daemon.Request{Server: args[1], Email: args[2], Password: password}, &a); err != nil {
 			return err
 		}
 		fmt.Printf("signed in to %s as %s\n", a.Server, a.Email)
-
-	case len(args) == 3 && args[0] == "logout":
-		server, err := client.NormalizeServer(args[1])
-		if err != nil {
+	case args[0] == "logout" && n == 2:
+		return call(daemon.Request{Server: args[1], Email: args[2]}, nil)
+	case args[0] == "accounts" && n == 0:
+		var accounts []client.Account
+		if err := call(daemon.Request{}, &accounts); err != nil {
 			return err
 		}
-		for _, a := range accounts {
-			if a.Server == server && strings.EqualFold(a.Email, args[2]) {
-				if err := a.Logout(ctx); err != nil {
-					fmt.Fprintln(os.Stderr, "warning: the server did not end the session:", err)
-				}
-				return store.Remove(a)
-			}
-		}
-		return errors.New("no such account")
-
-	case len(args) == 1 && args[0] == "accounts":
 		fmt.Fprintln(tw, "SERVER\tEMAIL")
 		for _, a := range accounts {
 			fmt.Fprintf(tw, "%s\t%s\n", a.Server, a.Email)
 		}
-
-	case len(args) == 1 && args[0] == "networks":
-		fmt.Fprintln(tw, "NETWORK\tCIDR\tORGANIZATION\tACCOUNT\tSERVER")
-		failed := false
-		for _, a := range accounts {
-			networks, err := a.Networks(ctx)
-			if err != nil { // one unreachable server must not hide the others
-				failed = true
-				fmt.Fprintf(os.Stderr, "%s (%s): %v\n", a.Server, a.Email, err)
+	case args[0] == "networks" && n == 0:
+		var list daemon.NetworkList
+		if err := call(daemon.Request{}, &list); err != nil {
+			return err
+		}
+		fmt.Fprintln(tw, "NETWORK\tCIDR\tUP\tACCOUNT\tSERVER")
+		for _, n := range list.Networks {
+			up := "-"
+			if n.Up {
+				up = "yes"
 			}
-			for _, n := range networks {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n.Name, n.CIDR, n.Organization, a.Email, a.Server)
+			fmt.Fprintf(tw, "%s/%s\t%s\t%s\t%s\t%s\n", n.Organization, n.Name, n.CIDR, up, n.Email, n.Server)
+		}
+		if len(list.Problems) > 0 {
+			return errors.New(strings.Join(list.Problems, "\n"))
+		}
+	case args[0] == "up" && (n == 1 || n == 2):
+		var s daemon.Status
+		if err := call(daemon.Request{Network: args[1], Email: strings.Join(args[2:], "")}, &s); err != nil {
+			return err
+		}
+		fmt.Printf("%s is up, address %s%s\n", s.Network, s.IP, remapped(s))
+	case args[0] == "down" && (n == 1 || n == 2):
+		return call(daemon.Request{Network: args[1], Email: strings.Join(args[2:], "")}, nil)
+	case args[0] == "status" && n == 0:
+		var all []daemon.Status
+		if err := call(daemon.Request{}, &all); err != nil {
+			return err
+		}
+		for _, s := range all {
+			if s.IP.IsValid() {
+				fmt.Fprintf(tw, "%s  %s  %s%s\n", s.Network, s.IP, s.Email, remapped(s))
+			} else {
+				fmt.Fprintf(tw, "%s  not connected  %s\n", s.Network, s.Email)
+			}
+			if s.Error != "" {
+				fmt.Fprintf(tw, "  problem: %s\n", s.Error)
+			}
+			for _, p := range s.Peers {
+				state := "waiting"
+				if p.Connected {
+					state = "connected " + p.Endpoint
+				}
+				fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", p.IP, p.Name, p.User, state)
 			}
 		}
-		if failed {
-			return errors.New("some accounts could not be queried")
-		}
-
 	default:
 		return errors.New(usage)
 	}
 	return nil
+}
+
+func remapped(s daemon.Status) string {
+	if s.Local == s.Real {
+		return ""
+	}
+	return fmt.Sprintf("  (%s is shown as %s because of an address conflict)", s.Real, s.Local)
 }
 
 func readPassword() (string, error) {

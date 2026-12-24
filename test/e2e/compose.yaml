@@ -1,0 +1,42 @@
+# alice має два акаунти й дві мережі з однаковим діапазоном; bob і carol по одній.
+name: sitka-e2e
+x-node: &node
+  image: busybox:1.37
+  init: true
+  command: [/sitka/sitkad, -insecure-http]
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+  volumes: ["../../bin:/sitka:ro"]
+services:
+  db:
+    image: postgres:18-alpine
+    environment: {POSTGRES_USER: sitka, POSTGRES_PASSWORD: sitka}
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sitka]
+      interval: 1s
+      retries: 30
+  migrate:
+    image: sitka-api:dev
+    command: [node, dist/src/cli.js, migrate]
+    environment:
+      DATABASE_URL: postgres://sitka:sitka@db/sitka
+      PUBLIC_DB_PASSWORD: public
+      ADMIN_DB_PASSWORD: admin
+    depends_on:
+      db: {condition: service_healthy}
+  api-public:
+    image: sitka-api:dev
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka"}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  api-admin:
+    image: sitka-api:dev
+    command: [node, dist/src/main-admin.js]
+    environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka"}
+    ports: ["127.0.0.1:18421:3000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  alice: {<<: *node, hostname: alice}
+  bob: {<<: *node, hostname: bob}
+  carol: {<<: *node, hostname: carol}
