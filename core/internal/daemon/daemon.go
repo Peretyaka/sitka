@@ -147,6 +147,10 @@ func (d *Daemon) stop(l *link) {
 // occupied lists prefixes that networks must not take on this host.
 func (d *Daemon) occupied() ([]netip.Prefix, error) {
 	taken, err := d.iface.occupied()
+	// Tailscale and the like drop packets of the whole range unless they are their own.
+	if slices.ContainsFunc(taken, shared.Overlaps) {
+		taken = append(taken, shared)
+	}
 	return append(taken, netip.PrefixFrom(dns.Address, 32), netip.PrefixFrom(inet.ExitDNS, 32)), err
 }
 

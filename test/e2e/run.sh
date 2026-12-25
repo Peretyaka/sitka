@@ -2,13 +2,14 @@
 # End-to-end test: one device in two networks with the same address range.
 set -euo pipefail
 cd "$(dirname "$0")"
+[ -z "${TAILSCALE:-}" ] || export COMPOSE_FILE=compose.yaml:tailscale.yaml # TAILSCALE=1 runs it next to Sitka on alice
 dc() { docker compose "$@"; }
 finish() {
   code=$?
   rm -f "$JAR" "$SIGNIN"
   [ $code = 0 ] || dc logs --tail 20 alice bob carol laptop coordinator api-internal proxy || true
   [ -z "${KEEP:-}" ] || exit $code # KEEP=1 leaves the containers for debugging
-  dc --profile admin-vpn --profile gate down -t 2 >/dev/null 2>&1 || true
+  dc --profile admin-vpn --profile gate down -v -t 2 >/dev/null 2>&1 || true
   exit $code
 }
 trap finish EXIT
@@ -63,14 +64,21 @@ step "both networks at once, bob and carol both own 10.7.0.1"
 on bob ip -4 addr show sitka0 | grep -q 'inet 10.7.0.1/32' || die "bob's address"
 on carol ip -4 addr show sitka0 | grep -q 'inet 10.7.0.1/32' || die "carol's address"
 retry on alice ping -c1 -W1 10.7.0.1
-retry on alice ping -c1 -W1 100.64.0.1
+retry on alice ping -c1 -W1 198.19.0.1
 for n in bob carol; do
   on $n sh -c "mkdir -p /www && hostname > /www/name && dd if=/dev/urandom of=/www/big bs=1M count=50 2>/dev/null && httpd -h /www"
 done
 [ "$(on alice wget -qO- http://10.7.0.1/name)" = bob ] || die "10.7.0.1 is not bob"
-[ "$(on alice wget -qO- http://100.64.0.1/name)" = carol ] || die "100.64.0.1 is not carol"
+[ "$(on alice wget -qO- http://198.19.0.1/name)" = carol ] || die "198.19.0.1 is not carol"
 on alice httpd -h /etc
 on carol wget -qO- http://10.7.0.2/hostname | grep -qx alice || die "carol cannot open a connection to alice"
+
+if [ -n "${TAILSCALE:-}" ]; then
+  step "Tailscale on the same device"
+  tailnet() { on alice ping -c1 -W1 "$(dc exec -T tailscale-peer tailscale ip -4)"; }
+  retry tailnet
+  grep -q 'netfilter running in nftables' <<<"$(dc logs tailscale-alice)" || die "Tailscale does not guard its addresses"
+fi
 
 step "bob is reached directly through NAT, carol through the relay"
 status=$(sitka alice status); echo "$status"
@@ -78,7 +86,7 @@ grep -q 'bob@example.com *connected directly to 172.31.250' <<<"$status" || die 
 grep -q 'carol@example.com *connected through relay' <<<"$status" || die "carol is not relayed"
 
 step "large transfers in parallel"
-for pair in bob:10.7.0.1 carol:100.64.0.1; do
+for pair in bob:10.7.0.1 carol:198.19.0.1; do
   (
     want=$(on "${pair%:*}" sha256sum /www/big | cut -d' ' -f1)
     got=$(on alice sh -c "wget -qO- http://${pair#*:}/big | sha256sum" | cut -d' ' -f1)
@@ -87,7 +95,7 @@ for pair in bob:10.7.0.1 carol:100.64.0.1; do
   ) & pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p"; done
-on alice ping -c2 -W1 -s 3000 100.64.0.1 >/dev/null || die "fragmented packets"
+on alice ping -c2 -W1 -s 3000 198.19.0.1 >/dev/null || die "fragmented packets"
 
 step "subnets behind bob and behind a router with plain WireGuard"
 KEYS=$(api POST "/organizations/$ORG1/keys" "{\"name\":\"gate\",\"network_id\":\"$NET1\"}")
@@ -115,18 +123,18 @@ step "names"
 record() { api POST "/organizations/$1/dns-records" "{\"network_id\":\"$2\",\"name\":\"$3\",\"ip\":\"$4\"}" >/dev/null; }
 record "$ORG1" "$NET1" printer 172.31.252.50
 record "$ORG1" "$NET1" git 10.7.0.1; record "$ORG2" "$NET2" git 10.7.0.1
-resolve() { on "$1" nslookup -type=a "$2" 100.127.255.53 2>&1 | awk '/^Name:/ {f = 1} f && /^Address/ {print $NF}'; }
+resolve() { on "$1" nslookup -type=a "$2" 198.19.127.53 2>&1 | awk '/^Name:/ {f = 1} f && /^Address/ {print $NF}'; }
 named() { [ "$(resolve "$1" "$2")" = "$3" ]; }
-refused() { grep -q "$2" <<<"$(on alice nslookup -type=a "$1" 100.127.255.53 2>&1)"; }
+refused() { grep -q "$2" <<<"$(on alice nslookup -type=a "$1" 198.19.127.53 2>&1)"; }
 api GET "/organizations/$ORG1/nodes" | jq -e 'any(.name == "bob" and .dns_name == "bob-bob")' >/dev/null || die "names in the panel"
-retry named alice git.office.second.sitka 100.64.0.1
+retry named alice git.office.second.sitka 198.19.0.1
 retry named alice git.office.first.sitka 10.7.0.1
 while read -r node name want; do
   named "$node" "$name" "$want" || die "$name on $node is $(resolve "$node" "$name"), not $want"
 done <<END
 alice mikrotik.office $MIK
 alice bob-bob.office 10.7.0.1
-alice carol-carol.office 100.64.0.1
+alice carol-carol.office 198.19.0.1
 alice printer.office 172.31.252.50
 alice printer.office.sitka 172.31.252.50
 bob printer.office 172.31.252.50
@@ -171,7 +179,7 @@ sitka bob share first/office internet
 retry through "$B"
 sitka alice status | grep 'internet traffic goes through bob' || die "status of the exit"
 on alice ping -c1 -W2 203.0.113.10 >/dev/null || die "ping through the exit"
-on alice ping -c1 -W1 100.64.0.1 >/dev/null || die "the exit broke the other network"
+on alice ping -c1 -W1 198.19.0.1 >/dev/null || die "the exit broke the other network"
 named alice printer.sitka-e2e_lan-b 172.31.252.50 || die "names are not looked up at the exit"
 if on alice wget -T 2 -qO- http://sitka.test/healthz 2>/dev/null; then die "a private address outside the networks is reachable"; fi
 sitka alice networks | grep -q second/office || die "sitka cannot reach its own server"
@@ -189,16 +197,16 @@ if on alice ip rule | grep -q 20852; then die "rules are left"; fi
 
 step "restart keeps networks and addresses"
 dc restart -t 3 alice 2>/dev/null
-retry on alice ping -c1 -W1 100.64.0.1; echo "carol after ${SECONDS}s"
+retry on alice ping -c1 -W1 198.19.0.1; echo "carol after ${SECONDS}s"
 retry on alice ping -c1 -W1 10.7.0.1; echo "bob after ${SECONDS}s"
-[ "$(on alice wget -qO- http://100.64.0.1/name)" = carol ] || die "addresses changed after a restart"
+[ "$(on alice wget -qO- http://198.19.0.1/name)" = carol ] || die "addresses changed after a restart"
 
 step "server outage does not break tunnels"
 dc stop -t 1 api-public api-internal coordinator proxy 2>/dev/null; sleep 7
 on alice ping -c1 -W1 10.7.0.1 >/dev/null || die "tunnel stopped with the server"
 dc start api-public api-internal coordinator proxy 2>/dev/null
 retry on alice wget -qO- http://sitka.test/healthz
-retry on alice ping -c1 -W1 100.64.0.1 # the relay is back
+retry on alice ping -c1 -W1 198.19.0.1 # the relay is back
 echo "relay is back at ${SECONDS}s"
 synced() { ! sitka alice status | grep -q problem; }
 retry synced
@@ -209,7 +217,7 @@ gone() { ! on alice ping -c1 -W1 10.7.0.1; }
 start=$(date +%s%N); retry gone; echo "cut after about $((($(date +%s%N) - start) / 1000000)) ms"
 no_iface() { ! on bob ip route | grep -q sitka0; }
 retry no_iface
-on alice ping -c1 -W1 100.64.0.1 >/dev/null || die "the other network was affected"
+on alice ping -c1 -W1 198.19.0.1 >/dev/null || die "the other network was affected"
 
 step "the admin panel is reachable through its own network"
 MGMT=$(api POST "/organizations/$ORG1/networks" '{"name":"management","cidr":"10.255.0.0/24"}' | jq -r .id)
@@ -231,7 +239,7 @@ step "down and logout"
 start=$SECONDS
 sitka alice down second/office
 [ $((SECONDS - start)) -lt 5 ] || die "disconnecting is slow"
-if on alice ip route | grep -q 100.64; then die "route is still there"; fi
+if on alice ip route | grep -q 198.19.0; then die "route is still there"; fi
 sitka alice logout http://sitka.test alice@work.example
 sitka alice accounts | grep -q work.example && die "account is still there"
 api GET "/organizations/$ORG2/nodes" | jq -e 'all(.user != "alice@work.example")' >/dev/null || die "logout left the node behind"

@@ -7,13 +7,13 @@ import (
 )
 
 // ExitDNS stands for the name server of the device that gives internet access.
-var ExitDNS = netip.MustParseAddr("100.127.255.54")
+var ExitDNS = netip.MustParseAddr("198.19.127.54")
 
 var special = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"), // carriers, and ourselves
+	netip.MustParsePrefix("100.64.0.0/10"), // carriers and other VPNs
 	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.18.0.0/15"), // tests of equipment, and ourselves
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("168.63.129.16/32"), // the host of virtual machines in Azure
 }

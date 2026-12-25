@@ -11,11 +11,11 @@ func TestTarget(t *testing.T) {
 	interfaceAddrs = func() ([]net.Addr, error) { return list, nil }
 	defer func() { interfaceAddrs = net.InterfaceAddrs }()
 	for a, ok := range map[string]bool{
-		"203.0.113.5:22":    false, // this host, behind its firewall
-		"203.0.113.77:80":   false, // its neighbour
-		"198.51.100.1:443":  true,
-		"192.168.10.5:80":   true, // a shared subnet
-		"100.127.255.54:80": false,
+		"203.0.113.5:22":   false, // this host, behind its firewall
+		"203.0.113.77:80":  false, // its neighbour
+		"198.51.100.1:443": true,
+		"192.168.10.5:80":  true, // a shared subnet
+		"198.19.127.54:80": false,
 	} {
 		if _, err := target(netip.MustParseAddrPort(a)); (err == nil) != ok {
 			t.Errorf("%s: %v", a, err)

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -307,7 +308,7 @@ func (p *Peer) newAttempt(ctx context.Context, id string) (*attempt, error) {
 		DisconnectedTimeout: &disconnected,
 		FailedTimeout:       &failed,
 		KeepaliveInterval:   &alive,
-		InterfaceFilter:     func(name string) bool { return name != p.cfg.Interface },
+		InterfaceFilter:     func(name string) bool { return name != p.cfg.Interface && !otherVPN(name) },
 	})
 	if err != nil {
 		return nil, err
@@ -345,4 +346,10 @@ func (p *Peer) newAttempt(ctx context.Context, id string) (*attempt, error) {
 		return nil, err
 	}
 	return a, nil
+}
+
+// otherVPN recognizes interfaces of mesh VPNs. A tunnel inside their tunnel would
+// win over a direct path, being "local", and break as soon as they are turned off.
+func otherVPN(name string) bool {
+	return strings.HasPrefix(name, "tailscale") || name == "wt0" || name == "CloudflareWARP" // wt0 is NetBird
 }

@@ -1,0 +1,15 @@
+server_url: http://172.31.250.60:8080
+listen_addr: 0.0.0.0:8080
+noise: {private_key_path: /var/lib/headscale/noise.key}
+prefixes: {v4: 100.64.0.0/10}
+database: {type: sqlite, sqlite: {path: /var/lib/headscale/db.sqlite}}
+derp:
+  server:
+    enabled: true
+    region_id: 999
+    region_code: e2e
+    region_name: e2e
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /var/lib/headscale/derp.key
+  urls: []
+dns: {magic_dns: false, override_local_dns: false, base_domain: tailnet.test}

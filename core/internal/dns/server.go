@@ -24,7 +24,7 @@ import (
 
 // Address is where the host finds the server. It exists only behind the VPN
 // interface, so no port is opened on the host itself.
-var Address = netip.MustParseAddr("100.127.255.53")
+var Address = netip.MustParseAddr("198.19.127.53")
 
 const (
 	nic            = 1

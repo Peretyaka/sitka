@@ -1,0 +1,45 @@
+# Додаток до compose.yaml: на alice поруч із Sitka працює справжній Tailscale.
+x-tailscale: &tailscale
+  image: tailscale/tailscale:v1.106.6
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+  environment:
+    TS_USERSPACE: "false"
+    TS_DEBUG_FIREWALL_MODE: nftables
+    TS_AUTHKEY: file:/shared/key
+    TS_EXTRA_ARGS: --login-server=http://172.31.250.60:8080
+    TS_STATE_DIR: /state
+  volumes: [headscale:/shared:ro]
+services:
+  headscale:
+    image: headscale/headscale:0.29.9-debug
+    user: "0"
+    entrypoint: [/busybox/sh, -c]
+    command:
+      - |
+        headscale serve &
+        until headscale users create e2e; do sleep 1; done
+        headscale preauthkeys create --user 1 --reusable | tail -n1 > /shared/new && mv /shared/new /shared/key
+        wait
+    volumes: ["./headscale.yaml:/etc/headscale/config.yaml:ro", "headscale:/shared"]
+    tmpfs: [/var/lib/headscale, /var/run/headscale]
+    healthcheck:
+      test: [CMD, /busybox/test, -s, /shared/key]
+      interval: 1s
+      retries: 60
+    networks: {wan: {ipv4_address: 172.31.250.60}}
+  tailscale-alice:
+    <<: *tailscale
+    network_mode: service:alice
+    tmpfs: [/state]
+    depends_on:
+      headscale: {condition: service_healthy}
+      alice: {condition: service_started, restart: true}
+  tailscale-peer:
+    <<: *tailscale
+    networks: [wan]
+    tmpfs: [/state]
+    depends_on:
+      headscale: {condition: service_healthy}
+volumes:
+  headscale:

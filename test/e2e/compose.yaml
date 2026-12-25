@@ -26,6 +26,8 @@ x-router: &router
     - -c
     - |
       ip route add 203.0.113.0/24 via 172.31.250.50
+      # Чужі приватні адреси з інтернету недосяжні; своя мережа має кращу метрику.
+      for n in 251 252 253; do ip route add blackhole 172.31.$$n.0/24 metric 9999; done
       WAN=$$(ip -o route get 172.31.250.10 | sed 's/.* dev \([^ ]*\).*/\1/')
       iptables -t nat -A POSTROUTING -o $$WAN -j MASQUERADE
       iptables -A INPUT -i $$WAN -m conntrack --ctstate NEW -j DROP
@@ -148,8 +150,10 @@ services:
         exec /sitka/sitkad -insecure-http -debug
   bob: {<<: *node, hostname: bob, networks: [lan-b], environment: {GATEWAY: 172.31.252.2}, depends_on: [router-b]}
   carol: {<<: *node, hostname: carol, networks: [lan-c], environment: {GATEWAY: 172.31.253.2}, depends_on: [router-c]}
+# З br_netfilter (його вмикає Kubernetes) Docker інакше відкидає пакети між цими мережами.
+x-net: &net {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected}}
 networks:
-  wan: {ipam: {config: [{subnet: 172.31.250.0/24, ip_range: 172.31.250.128/25}]}}
-  lan-a: {ipam: {config: [{subnet: 172.31.251.0/24, ip_range: 172.31.251.128/25}]}}
-  lan-b: {ipam: {config: [{subnet: 172.31.252.0/24, ip_range: 172.31.252.128/25}]}}
-  lan-c: {ipam: {config: [{subnet: 172.31.253.0/24, ip_range: 172.31.253.128/25}]}}
+  wan: {<<: *net, ipam: {config: [{subnet: 172.31.250.0/24, ip_range: 172.31.250.128/25}]}}
+  lan-a: {<<: *net, ipam: {config: [{subnet: 172.31.251.0/24, ip_range: 172.31.251.128/25}]}}
+  lan-b: {<<: *net, ipam: {config: [{subnet: 172.31.252.0/24, ip_range: 172.31.252.128/25}]}}
+  lan-c: {<<: *net, ipam: {config: [{subnet: 172.31.253.0/24, ip_range: 172.31.253.128/25}]}}
