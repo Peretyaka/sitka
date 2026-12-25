@@ -24,6 +24,7 @@ type fakeAPI struct {
 	mu      sync.Mutex
 	nodes   []string
 	down    bool
+	alone   bool // people do not see each other; "c" is a server
 	changes chan *pb.WatchChangesResponse
 }
 
@@ -50,9 +51,13 @@ func (f *fakeAPI) Authenticate(_ context.Context, r *connect.Request[pb.Authenti
 func (f *fakeAPI) GetNetworkSnapshot(context.Context, *connect.Request[pb.GetNetworkSnapshotRequest]) (*connect.Response[pb.GetNetworkSnapshotResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := &pb.NetworkSnapshot{NetworkId: "net"}
+	s := &pb.NetworkSnapshot{NetworkId: "net", Isolated: f.alone}
 	for _, n := range f.nodes {
-		s.Nodes = append(s.Nodes, &pb.Node{Id: n})
+		node := &pb.Node{Id: n, UserEmail: n + "@example.com"}
+		if n == "c" {
+			node.UserEmail = ""
+		}
+		s.Nodes = append(s.Nodes, node)
 	}
 	return connect.NewResponse(&pb.GetNetworkSnapshotResponse{Snapshot: s}), nil
 }
@@ -184,6 +189,15 @@ func TestHub(t *testing.T) {
 	api.changes <- &pb.WatchChangesResponse{ClosedSessionIds: []string{"c"}}
 	denied(c.until(never), true)
 	must(a2.until(online("a")))
+
+	// In an isolated network people see servers only, and servers see everyone.
+	api.mu.Lock()
+	api.nodes, api.alone = []string{"a", "b", "c"}, true
+	api.mu.Unlock()
+	b, c = join("b", "b"), join("c", "c")
+	must(a2.until(online("a", "c")))
+	must(b.until(online("b", "c")))
+	must(c.until(online("a", "b", "c")))
 
 	// An outage of the api must not look like a refusal.
 	api.mu.Lock()

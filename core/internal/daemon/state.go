@@ -21,6 +21,10 @@ type link struct {
 	PrivateKey string       `json:"private_key"`
 	Local      netip.Prefix `json:"local,omitzero"` // stable across restarts
 	Up         bool         `json:"up"`
+	// Local prefixes of routed subnets, by real prefix.
+	Routes map[netip.Prefix]netip.Prefix `json:"routes,omitempty"`
+	// Subnets next to this device that its owner lets the network use.
+	Share []netip.Prefix `json:"share,omitempty"`
 }
 
 type state struct {

@@ -70,7 +70,7 @@ func TestRewriteKeepsChecksumsValid(t *testing.T) {
 			}
 			b := build(proto, "10.7.0.1", "10.7.0.9", body)
 			orig := bytes.Clone(b)
-			rewrite(b, office, mapped)
+			rewrite(b, mapping{{office, mapped}})
 			if s, d := addrs(b); s != addr("100.64.3.1") || d != addr("100.64.3.9") {
 				t.Fatalf("addresses: %v %v", s, d)
 			}
@@ -82,7 +82,7 @@ func TestRewriteKeepsChecksumsValid(t *testing.T) {
 					t.Fatalf("quoted header: %v %v", s, d)
 				}
 			}
-			rewrite(b, mapped, office)
+			rewrite(b, mapping{{mapped, office}})
 			if !bytes.Equal(b, orig) {
 				t.Fatalf("round trip changed the packet, protocol %d", proto)
 			}
@@ -162,4 +162,72 @@ func TestOverlappingNetworksStaySeparate(t *testing.T) {
 		t.Fatal("read from a closed port succeeded")
 	}
 	attach("10.7.0.2", mapped).Close() // the prefix is free again
+}
+
+func TestRoutes(t *testing.T) {
+	host := tuntest.NewChannelTUN()
+	defer host.TUN().Close()
+	m := New(host.TUN())
+	p, err := m.Attach(addr("10.7.0.1"), office, office)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := m.Attach(addr("10.7.0.1"), office, mapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := netip.MustParsePrefix
+	lan, lanLocal := prefix("192.168.1.0/24"), prefix("100.64.9.0/24")
+	delivered := make(chan []byte, 1)
+	if err := p.SetRoutes(Routes{
+		Remote:  []Route{{lan, lanLocal}},
+		Transit: []netip.Prefix{prefix("10.7.0.50/32")},
+		Shared:  []netip.Prefix{prefix("172.20.0.0/16")},
+		Deliver: func(b []byte) { delivered <- bytes.Clone(b) },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []Route{{lan, lanLocal}, {lan, mapped}, {office, prefix("100.64.10.0/24")}} {
+		if err := q.SetRoutes(Routes{Remote: []Route{bad}}); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+
+	udp := make([]byte, 12)
+	queued := func(want []byte) {
+		t.Helper()
+		select {
+		case pkt := <-p.queue:
+			if !bytes.Equal(pkt.b[:pkt.n], want) {
+				t.Fatalf("queued %x", pkt.b[:pkt.n])
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no packet")
+		}
+	}
+	host.Outbound <- build(protoUDP, "10.7.0.1", "100.64.9.7", udp)
+	queued(build(protoUDP, "10.7.0.1", "192.168.1.7", udp))
+
+	write := func(src, dst string) {
+		p.Write([][]byte{append(make([]byte, 16), build(protoUDP, src, dst, udp)...)}, 16)
+	}
+	write("10.7.0.9", "10.7.0.50") // to a peer behind this node, and back
+	queued(build(protoUDP, "10.7.0.9", "10.7.0.50", udp))
+	write("10.7.0.50", "192.168.1.7")
+	queued(build(protoUDP, "10.7.0.50", "192.168.1.7", udp))
+	write("10.7.0.9", "10.7.0.8")    // this node is not a way between other peers
+	write("10.7.0.9", "192.168.1.7") // nor to subnets of other nodes
+	write("10.7.0.50", "8.8.8.8")
+	write("8.8.8.8", "172.20.0.5")
+	if len(p.queue)+len(delivered) != 0 {
+		t.Fatal("a packet passed that should not")
+	}
+	write("10.7.0.9", "172.20.0.5")
+	if got := <-delivered; !bytes.Equal(got, build(protoUDP, "10.7.0.9", "172.20.0.5", udp)) {
+		t.Fatalf("delivered %x", got)
+	}
+	go write("192.168.1.7", "10.7.0.1")
+	if got := <-host.Inbound; !bytes.Equal(got, build(protoUDP, "100.64.9.7", "10.7.0.1", udp)) {
+		t.Fatalf("host got %x", got)
+	}
 }

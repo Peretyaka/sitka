@@ -26,6 +26,8 @@ const usage = `usage:
   sitka networks                list networks across all accounts
   sitka up NETWORK [EMAIL]      connect to a network; others stay connected
   sitka down NETWORK [EMAIL]    disconnect from a network
+  sitka share NETWORK SUBNET    let a network use a subnet next to this device
+  sitka unshare NETWORK SUBNET  stop that
   sitka status                  show connected networks and peers
 
 NETWORK is a name, organization/name, or id.`
@@ -118,6 +120,8 @@ func run(ctx context.Context, args []string) error {
 		fmt.Printf("%s is up, address %s%s\n", s.Network, s.IP, remapped(s))
 	case args[0] == "down" && (n == 1 || n == 2):
 		return call(daemon.Request{Network: args[1], Email: strings.Join(args[2:], "")}, nil)
+	case (args[0] == "share" || args[0] == "unshare") && n == 2:
+		return call(daemon.Request{Network: args[1], Subnet: args[2]}, nil)
 	case args[0] == "status" && n == 0:
 		var all []daemon.Status
 		if err := call(daemon.Request{}, &all); err != nil {
@@ -135,6 +139,11 @@ func run(ctx context.Context, args []string) error {
 			for _, p := range s.Peers {
 				state := "offline"
 				switch {
+				case p.Via != "":
+					state = "behind " + p.Via
+					if !p.Connected {
+						state += ", which is not connected"
+					}
 				case p.Connected && p.Path == "relay":
 					state = "connected through relay"
 				case p.Connected:
@@ -143,6 +152,19 @@ func run(ctx context.Context, args []string) error {
 					state = "connecting"
 				}
 				fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", p.IP, p.Name, p.User, state)
+			}
+			for _, r := range s.Routes {
+				as := ""
+				if r.Local != r.Real {
+					as = fmt.Sprintf(", shown as %s because of an address conflict", r.Local)
+				}
+				fmt.Fprintf(tw, "  %s through %s%s\n", r.Real, r.Via, as)
+			}
+			for _, p := range s.Shared {
+				fmt.Fprintf(tw, "  this device shares %s\n", p)
+			}
+			for _, p := range s.Offered {
+				fmt.Fprintf(tw, "  %s is allowed here, but the administrator has not added the route\n", p)
 			}
 		}
 	default:

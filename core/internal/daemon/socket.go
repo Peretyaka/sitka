@@ -23,6 +23,7 @@ type Request struct {
 	Password string `json:"password,omitempty"`
 	Network  string `json:"network,omitempty"`
 	Secret   string `json:"secret,omitempty"`
+	Subnet   string `json:"subnet,omitempty"`
 }
 
 type NetworkList struct {
@@ -60,6 +61,9 @@ func (d *Daemon) Handler() http.Handler {
 	})
 	handle("up", func(ctx context.Context, r Request) (any, error) { return d.Up(ctx, r.Network, r.Email) })
 	handle("down", func(_ context.Context, r Request) (any, error) { return nil, d.Down(r.Network, r.Email) })
+	for name, on := range map[string]bool{"share": true, "unshare": false} {
+		handle(name, func(_ context.Context, r Request) (any, error) { return nil, d.Share(r.Network, r.Email, r.Subnet, on) })
+	}
 	handle("status", func(context.Context, Request) (any, error) { return d.Status(), nil })
 	return mux
 }

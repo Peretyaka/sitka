@@ -57,17 +57,30 @@ func (m *Mux) Attach(self netip.Addr, real, local netip.Prefix) (*Port, error) {
 		queue: make(chan *packet, queueLen), done: make(chan struct{}), events: make(chan tun.Event),
 	}
 	p.selfLocal = Translate(self, p.real, p.local)
+	p.table.Store(p.newTable(nil))
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	old := *m.ports.Load()
-	for _, q := range old {
-		if q.local.Overlaps(p.local) {
-			return nil, fmt.Errorf("%s overlaps %s", p.local, q.local)
-		}
+	if err := m.free(p, p.local); err != nil {
+		return nil, err
 	}
-	ports := append(slices.Clone(old), p)
+	ports := append(slices.Clone(*m.ports.Load()), p)
 	m.ports.Store(&ports)
 	return p, nil
+}
+
+// free checks that no port but p uses a local prefix. The caller holds m.mu.
+func (m *Mux) free(p *Port, local netip.Prefix) error {
+	for _, q := range *m.ports.Load() {
+		if q == p {
+			continue
+		}
+		for _, r := range q.table.Load().out {
+			if r.from.Overlaps(local) {
+				return fmt.Errorf("%s overlaps %s", local, r.from)
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Mux) detach(p *Port) {
@@ -101,20 +114,15 @@ func (m *Mux) send(b []byte) {
 	}
 	src, dst := addrs(b)
 	for _, p := range *m.ports.Load() {
-		if !p.local.Contains(dst) {
+		t := p.table.Load()
+		if !t.out.covers(dst) {
 			continue
 		}
 		if src != p.selfLocal {
 			return // never leak an address of one network into another
 		}
-		rewrite(b, p.local, p.real)
-		pkt := packets.Get().(*packet)
-		pkt.n = copy(pkt.b[:], b)
-		select {
-		case p.queue <- pkt:
-		default: // full: drop, as a network interface would
-			packets.Put(pkt)
-		}
+		rewrite(b, t.out)
+		p.enqueue(b)
 		return
 	}
 }
@@ -128,6 +136,82 @@ type Port struct {
 	events          chan tun.Event
 	done            chan struct{}
 	once            sync.Once
+	table           atomic.Pointer[table]
+}
+
+// Route is a subnet behind another node. The host sees it as Local.
+type Route struct{ Real, Local netip.Prefix }
+
+// Routes lists what is reachable besides the network itself.
+type Routes struct {
+	Remote []Route
+	// Transit holds addresses of peers that reach the network only through this
+	// node; their packets are passed on to other peers.
+	Transit []netip.Prefix
+	// Shared subnets are next to this node. Packets for them go to Deliver, which
+	// must not keep the slice.
+	Shared  []netip.Prefix
+	Deliver func([]byte)
+}
+
+type table struct {
+	Routes
+	out, in mapping // host to network and back
+}
+
+func (p *Port) newTable(r *Routes) *table {
+	t := &table{out: mapping{{p.local, p.real}}, in: mapping{{p.real, p.local}}}
+	if r != nil {
+		t.Routes = *r
+	}
+	for _, r := range t.Remote {
+		t.out = append(t.out, pair{r.Local, r.Real})
+		t.in = append(t.in, pair{r.Real, r.Local})
+	}
+	return t
+}
+
+// SetRoutes replaces the routes of a network.
+func (p *Port) SetRoutes(r Routes) error {
+	p.mux.mu.Lock()
+	defer p.mux.mu.Unlock()
+	for i, a := range r.Remote {
+		if !a.Real.Addr().Is4() || a.Real.Bits() != a.Local.Bits() || a.Local.Overlaps(p.local) || a.Real.Overlaps(p.real) {
+			return fmt.Errorf("invalid route %s as %s", a.Real, a.Local)
+		}
+		for _, b := range r.Remote[:i] {
+			if a.Local.Overlaps(b.Local) || a.Real.Overlaps(b.Real) {
+				return fmt.Errorf("route %s overlaps %s", a.Real, b.Real)
+			}
+		}
+		if err := p.mux.free(p, a.Local); err != nil {
+			return err
+		}
+	}
+	p.table.Store(p.newTable(&r))
+	return nil
+}
+
+// enqueue copies a packet, addressed as inside the network, for sending to peers.
+func (p *Port) enqueue(b []byte) {
+	pkt := packets.Get().(*packet)
+	pkt.n = copy(pkt.b[:], b)
+	select {
+	case p.queue <- pkt:
+	default: // full: drop, as a network interface would
+		packets.Put(pkt)
+	}
+}
+
+// Send passes a packet from a shared subnet to a peer. It copies the packet.
+func (p *Port) Send(b []byte) {
+	if len(b) <= maxPacket && valid(b) {
+		p.enqueue(b)
+	}
+}
+
+func contains(list []netip.Prefix, a netip.Addr) bool {
+	return slices.ContainsFunc(list, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // Self is this node's address as seen by the host.
@@ -154,20 +238,30 @@ func (p *Port) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	}
 }
 
-// Write delivers decrypted packets to the host. Only packets between members of
-// this network and this node pass, so a peer cannot reach other networks.
+// Write takes decrypted packets. WireGuard has checked that the source belongs to
+// the peer. The host gets only packets for this node, so a peer cannot reach other
+// networks; shared subnets and transit are handled without the host.
 func (p *Port) Write(bufs [][]byte, offset int) (int, error) {
+	t := p.table.Load()
 	keep := make([][]byte, 0, len(bufs))
 	for _, buf := range bufs {
 		b := buf[offset:]
 		if !valid(b) {
 			continue
 		}
-		if src, dst := addrs(b); dst != p.self || !p.real.Contains(src) {
-			continue
+		src, dst := addrs(b)
+		switch {
+		case !t.in.covers(src):
+		case dst == p.self:
+			rewrite(b, t.in)
+			keep = append(keep, buf)
+		case contains(t.Shared, dst):
+			t.Deliver(b)
+		case contains(t.Transit, dst), contains(t.Transit, src) && t.in.covers(dst):
+			if len(b) <= maxPacket {
+				p.enqueue(b)
+			}
 		}
-		rewrite(b, p.real, p.local)
-		keep = append(keep, buf)
 	}
 	if len(keep) > 0 {
 		if _, err := p.mux.dev.Write(keep, offset); err != nil {

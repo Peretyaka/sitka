@@ -33,6 +33,12 @@ message Node {
   string ip = 5;
   // Чи підключений вузол до coordinator. Заповнює coordinator.
   bool online = 6;
+  // Підмережі, доступні через цей вузол.
+  repeated string routes = 7;
+  // Звичайний WireGuard-пристрій (роутер): доступний лише через вузол-шлюз.
+  string gateway_node_id = 8;
+  // UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
+  uint32 gateway_port = 9;
 }
 
 message NetworkSnapshot {
@@ -40,6 +46,8 @@ message NetworkSnapshot {
   string name = 2;
   string cidr = 3;
   repeated Node nodes = 4;
+  // Люди бачать лише сервери й роутери. Застосовує coordinator.
+  bool isolated = 5;
 }
 
 message Hello {

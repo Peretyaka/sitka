@@ -1,0 +1,143 @@
+import { generateKeyPairSync } from 'node:crypto';
+import {
+  BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, NotFoundException, Param, Patch, Post, Put, UseGuards,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { allocateIp, lockNetwork } from './allocate.js';
+import { audit } from './audit.js';
+import { AdminGuard, CurrentUser, type User } from './auth.js';
+import { DB, type Db } from './db.js';
+import { Validate } from './http.js';
+import { isPrivate, overlaps, parseCidr } from './ip.js';
+import { managerRole } from './roles.js';
+import { wireguardKey } from './validation.js';
+
+const isolationInput = z.object({ isolated: z.boolean() });
+const routeInput = z.object({
+  node_id: z.uuid(),
+  cidr: z.string().transform((value, ctx) => {
+    const cidr = parseCidr(value, 32);
+    // Clients refuse anything else: a network must not take over addresses on the internet.
+    if (cidr && isPrivate(cidr)) return cidr;
+    ctx.addIssue({ code: 'custom', message: 'must be a private IPv4 subnet, such as 192.168.10.0/24' });
+    return z.NEVER;
+  }),
+});
+const gatewayInput = z.object({
+  endpoint: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[1-9]\d{0,4}$/, 'must be host:port')
+    .refine((value) => Number(value.split(':')[1]) < 65536, 'must be host:port').nullable(),
+});
+const peerInput = z.object({
+  name: z.string().trim().min(1).max(100), gateway_id: z.uuid(),
+  /** Without it a key pair is made here and the private key is returned once. */
+  public_key: wireguardKey.optional(),
+});
+
+function newKeyPair() {
+  const { publicKey, privateKey } = generateKeyPairSync('x25519');
+  const raw = (value: string | undefined) => Buffer.from(value!, 'base64url').toString('base64');
+  return { publicKey: raw(publicKey.export({ format: 'jwk' }).x), privateKey: raw(privateKey.export({ format: 'jwk' }).d) };
+}
+
+/** What a network reaches beyond Sitka's own clients: subnets and ordinary WireGuard devices. */
+@Controller('v1/organizations/:org')
+@UseGuards(AdminGuard)
+export class RoutingController {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Runs a change to one node's network under that network's lock. */
+  private async onNode<T>(user: User, org: string, nodeId: string, change: (tx: Db, node: { id: string; name: string; public_key: string; endpoint: string | null; gateway_id: string | null; user_id: string | null }, network: { id: string; cidr: string }) => Promise<T>): Promise<T> {
+    await managerRole(this.db, user, org);
+    return this.db.transaction().execute(async (tx) => {
+      const found = await tx.selectFrom('nodes').innerJoin('networks', 'networks.id', 'network_id').select(['networks.id', 'networks.cidr'])
+        .where('nodes.id', '=', nodeId).where('nodes.organization_id', '=', org).executeTakeFirst();
+      if (!found) throw new NotFoundException('not found');
+      await lockNetwork(tx, found.id);
+      const node = await tx.selectFrom('nodes').select(['id', 'name', 'public_key', 'endpoint', 'gateway_id', 'user_id'])
+        .where('id', '=', nodeId).executeTakeFirst();
+      if (!node) throw new NotFoundException('not found');
+      return change(tx, node, found);
+    });
+  }
+
+  @Patch('networks/:id')
+  async setIsolation(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(isolationInput)) input: z.infer<typeof isolationInput>) {
+    await managerRole(this.db, user, org);
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.updateTable('networks').set(input).where('organization_id', '=', org).where('id', '=', id).returning(['id', 'name']).executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await audit(tx, user, org, 'network.update', { ...row, ...input });
+    });
+    return {};
+  }
+
+  @Get('routes') async routes(@CurrentUser() user: User, @Param('org') org: string) {
+    await managerRole(this.db, user, org);
+    return this.db.selectFrom('network_routes').innerJoin('nodes', 'nodes.id', 'node_id').innerJoin('networks', 'networks.id', 'nodes.network_id')
+      .select(['network_routes.id', 'network_routes.cidr', 'nodes.name as node', 'networks.name as network'])
+      .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('network_routes.cidr').execute();
+  }
+
+  @Post('routes')
+  addRoute(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(routeInput)) input: z.infer<typeof routeInput>) {
+    return this.onNode(user, org, input.node_id, async (tx, node, network) => {
+      const routes = await tx.selectFrom('network_routes').select('cidr').where('network_id', '=', network.id).execute();
+      const taken = [network, ...routes].find((other) => overlaps(other.cidr, input.cidr));
+      if (taken) throw new ConflictException(`overlaps ${taken.cidr}, which this network already uses`);
+      const { id } = await tx.insertInto('network_routes').values({ network_id: network.id, ...input }).returning('id').executeTakeFirstOrThrow();
+      await audit(tx, user, org, 'route.create', { id, node: node.name, ...input });
+      return { id };
+    });
+  }
+
+  @Delete('routes/:id')
+  async removeRoute(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
+    await managerRole(this.db, user, org);
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.deleteFrom('network_routes').where('id', '=', id)
+        .where('node_id', 'in', tx.selectFrom('nodes').select('id').where('organization_id', '=', org))
+        .returning(['id', 'cidr', 'node_id']).executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await audit(tx, user, org, 'route.delete', row);
+    });
+    return {};
+  }
+
+  /** Makes a server accept ordinary WireGuard devices at a public address, or stops that. */
+  @Put('nodes/:id/gateway')
+  setGateway(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(gatewayInput)) input: z.infer<typeof gatewayInput>) {
+    return this.onNode(user, org, id, async (tx, node) => {
+      if (node.user_id || node.gateway_id) throw new ConflictException('only a server added with a key can be a gateway');
+      if (!input.endpoint && await tx.selectFrom('nodes').select('id').where('gateway_id', '=', id).executeTakeFirst()) {
+        throw new ConflictException('remove the WireGuard devices of this gateway first');
+      }
+      await tx.updateTable('nodes').set(input).where('id', '=', id).execute();
+      await audit(tx, user, org, 'node.gateway', { id, name: node.name, ...input });
+      return {};
+    });
+  }
+
+  /** Adds a router or another device that runs plain WireGuard, and returns its configuration. */
+  @Post('wireguard-devices')
+  addDevice(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(peerInput)) input: z.infer<typeof peerInput>) {
+    return this.onNode(user, org, input.gateway_id, async (tx, gateway, network) => {
+      if (!gateway.endpoint) throw new BadRequestException('this node is not a gateway');
+      const pair = input.public_key ? undefined : newKeyPair();
+      const ip = await allocateIp(tx, network);
+      const { id } = await tx.insertInto('nodes').values({
+        organization_id: org, network_id: network.id, user_id: null, enrollment_key_id: null, gateway_id: gateway.id,
+        name: input.name, public_key: input.public_key ?? pair!.publicKey, ip,
+      }).returning('id').executeTakeFirstOrThrow();
+      const routes = await tx.selectFrom('network_routes').select('cidr').where('network_id', '=', network.id).orderBy('cidr').execute();
+      await audit(tx, user, org, 'node.wireguard', { id, name: input.name, gateway: gateway.name });
+      return {
+        id, ip,
+        config: [
+          '[Interface]', `PrivateKey = ${pair?.privateKey ?? '(the private key of this device)'}`, `Address = ${ip}/32`, 'MTU = 1380', '',
+          '[Peer]', `PublicKey = ${gateway.public_key}`, `Endpoint = ${gateway.endpoint}`,
+          `AllowedIPs = ${[network, ...routes].map((r) => r.cidr).join(', ')}`, 'PersistentKeepalive = 25', '',
+        ].join('\n'),
+      };
+    });
+  }
+}

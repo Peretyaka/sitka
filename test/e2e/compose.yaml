@@ -82,6 +82,32 @@ services:
     environment: {SITKA_ADDRESS: ":80"}
     volumes: ["../../deploy/compose/Caddyfile:/etc/caddy/Caddyfile:ro"]
     networks: {wan: {ipv4_address: 172.31.250.10}}
+  # Вузол із білою адресою, який приймає звичайні WireGuard-пристрої.
+  gate:
+    image: sitka-node:dev
+    profiles: [gate]
+    hostname: gate
+    command: [-insecure-http]
+    environment: {SITKA_SERVER: "http://sitka.test", SITKA_KEY: "${KEY:-}"}
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun]
+    networks: {wan: {ipv4_address: 172.31.250.12}}
+    extra_hosts: ["sitka.test:172.31.250.10"]
+  # Роутер без Sitka за NAT, зі своєю мережею 192.168.88.0/24.
+  mikrotik:
+    <<: *router
+    hostname: mikrotik
+    networks: [lan-b]
+    depends_on: [router-b]
+    command: [sh, -c, "ip route replace default via 172.31.252.2 && ip addr add 192.168.88.1/24 dev lo && mkdir -p /www && hostname > /www/name && exec busybox-extras httpd -f -h /www"]
+  # Пристрій без Sitka в мережі bob.
+  printer:
+    image: busybox:1.37
+    hostname: printer
+    init: true
+    command: [sh, -c, "mkdir -p /www && hostname > /www/name && exec httpd -f -h /www"]
+    networks: {lan-b: {ipv4_address: 172.31.252.50}}
   router-a: {<<: *router, networks: {wan: {}, lan-a: {ipv4_address: 172.31.251.2}}}
   router-b: {<<: *router, networks: {wan: {}, lan-b: {ipv4_address: 172.31.252.2}}}
   router-c: {<<: *router, networks: {wan: {}, lan-c: {ipv4_address: 172.31.253.2}}, environment: {BLOCK_UDP: "1"}}

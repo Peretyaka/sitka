@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Form } from '@sitka/ui';
 import { DangerButton, date, Links, Log, Table, useData } from './common';
 import type { SectionProps } from './panel';
-import type { Device, EnrollmentKey, Group, LogEntry, Member, Network, Role } from './types';
+import type { Device, EnrollmentKey, Group, LogEntry, Member, Network, Role, Route } from './types';
 
 export function Members({ org, me }: SectionProps) {
   const { data, change, busy, error } = useData<{ members: Member[] }>({ members: `${org}/members` });
@@ -91,6 +91,10 @@ export function Networks({ org }: SectionProps) {
               <DangerButton disabled={busy} confirm={`Delete the network ${n.name}? All its devices will be disconnected.`} onClick={() => change('DELETE', `${org}/networks/${n.id}`)}>Delete</DangerButton>
             </div>
             <Links title="Groups" all={data.groups.map((g) => ({ id: g.id, label: g.name }))} linked={n.groups} busy={busy} onChange={(method, id) => change(method, `${org}/network-groups/${n.id}/${id}`)} />
+            <label className="check" style={{ marginTop: '.6rem' }}>
+              <input type="checkbox" checked={n.isolated} disabled={busy} onChange={(e) => change('PATCH', `${org}/networks/${n.id}`, { isolated: e.target.checked })} />
+              People see only servers and routers, not each other
+            </label>
             <Links title="People" all={options(data.members)} linked={n.users} busy={busy} onChange={(method, id) => change(method, `${org}/network-users/${n.id}/${id}`)} />
           </section>
         ))}
@@ -113,7 +117,7 @@ export function Devices({ org }: SectionProps) {
           {data.devices.map((d) => (
             <tr key={d.id}>
               <td>{d.name}</td><td>{d.network}</td><td><code>{d.ip}</code></td>
-              <td>{d.user ?? `key ${d.key}`}{!d.has_access && <span className="muted"> (no access)</span>}</td><td>{date(d.created_at)}</td>
+              <td>{d.user ?? (d.gateway ? `WireGuard through ${d.gateway}` : `key ${d.key}`)}{!d.has_access && <span className="muted"> (no access)</span>}</td><td>{date(d.created_at)}</td>
               <td className="actions">
                 <DangerButton disabled={busy} confirm={`Remove ${d.name} from ${d.network}?`} onClick={() => change('DELETE', `${org}/nodes/${d.id}`)}>Remove</DangerButton>
               </td>
@@ -156,6 +160,90 @@ export function Keys({ org }: SectionProps) {
               <td className="actions">
                 <DangerButton disabled={busy} confirm={`Delete the key ${k.name}? Servers connected with it will be disconnected.`} onClick={() => change('DELETE', `${org}/keys/${k.id}`)}>Delete</DangerButton>
               </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </>
+  );
+}
+
+const nodeOption = (d: Device) => <option key={d.id} value={d.id}>{d.network} / {d.name}</option>;
+
+export function Routes({ org }: SectionProps) {
+  const { data, change, busy, error } = useData<{ routes: Route[]; devices: Device[] }>({ routes: `${org}/routes`, devices: `${org}/nodes` });
+  return (
+    <>
+      <p className="muted">
+        A route opens a subnet next to a device to everyone in its network. On a server with Sitka also run <code>sitka share NETWORK SUBNET</code>; a router needs nothing more.
+      </p>
+      <Alert>{error}</Alert>
+      <Form className="card row" onSubmit={(values) => change('POST', `${org}/routes`, values)}>
+        <label>Subnet<input name="cidr" placeholder="192.168.10.0/24" required /></label>
+        <label>Through<select name="node_id" required>{data?.devices.map(nodeOption)}</select></label>
+        <button className="primary" disabled={busy || !data?.devices.length}>Add route</button>
+      </Form>
+      {data && (
+        <Table head={['Subnet', 'Network', 'Through', '']} empty="No routes. Networks reach only their own devices.">
+          {data.routes.map((r) => (
+            <tr key={r.id}>
+              <td><code>{r.cidr}</code></td><td>{r.network}</td><td>{r.node}</td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Remove the route to ${r.cidr}?`} onClick={() => change('DELETE', `${org}/routes/${r.id}`)}>Remove</DangerButton></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </>
+  );
+}
+
+export function Routers({ org }: SectionProps) {
+  const { data, change, busy, error } = useData<{ devices: Device[] }>({ devices: `${org}/nodes` });
+  const [config, setConfig] = useState('');
+  const servers = data?.devices.filter((d) => d.key !== null) ?? [];
+  const gateways = servers.filter((d) => d.endpoint);
+  return (
+    <>
+      <p className="muted">
+        Routers and other devices with plain WireGuard connect to a gateway: a server of yours with Sitka and an open UDP port. The gateway sees their traffic decrypted.
+      </p>
+      <Alert>{error}</Alert>
+      {config && (
+        <div className="card" style={{ marginBottom: '1rem' }}>
+          <p>Copy the configuration now, it will not be shown again. After adding routes, extend AllowedIPs on the device yourself.</p>
+          <pre><code>{config}</code></pre>
+          <button onClick={() => setConfig('')}>Done</button>
+        </div>
+      )}
+      <Form className="card row" onSubmit={({ public_key, ...values }) =>
+        change('POST', `${org}/wireguard-devices`, { ...values, public_key: public_key || undefined }, (result: { config: string }) => setConfig(result.config))}>
+        <label>Name<input name="name" maxLength={100} required /></label>
+        <label>Gateway<select name="gateway_id" required>{gateways.map(nodeOption)}</select></label>
+        <label>Public key<input name="public_key" placeholder="Empty: create a key pair" /></label>
+        <button className="primary" disabled={busy || !gateways.length}>Add device</button>
+      </Form>
+      {data && (
+        <Table head={['Device', 'Network', 'Address', 'Gateway', '']} empty="No WireGuard devices.">
+          {data.devices.filter((d) => d.gateway).map((d) => (
+            <tr key={d.id}>
+              <td>{d.name}</td><td>{d.network}</td><td><code>{d.ip}</code></td><td>{d.gateway}</td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Remove ${d.name}?`} onClick={() => change('DELETE', `${org}/nodes/${d.id}`)}>Remove</DangerButton></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <h2 style={{ marginTop: '1.5rem' }}>Gateways</h2>
+      <Form className="card row" onSubmit={({ id, endpoint }) => change('PUT', `${org}/nodes/${id}/gateway`, { endpoint })}>
+        <label>Server<select name="id" required>{servers.map(nodeOption)}</select></label>
+        <label>Public address<input name="endpoint" placeholder="vpn.example.com:51820" required /></label>
+        <button className="primary" disabled={busy || !servers.length}>Make a gateway</button>
+      </Form>
+      {data && (
+        <Table head={['Server', 'Network', 'Public address', '']} empty="No gateways. Add a server with a server key first.">
+          {gateways.map((d) => (
+            <tr key={d.id}>
+              <td>{d.name}</td><td>{d.network}</td><td><code>{d.endpoint}</code></td>
+              <td className="actions"><button disabled={busy} onClick={() => change('PUT', `${org}/nodes/${d.id}/gateway`, { endpoint: null })}>Stop</button></td>
             </tr>
           ))}
         </Table>

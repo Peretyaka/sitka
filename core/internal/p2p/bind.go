@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
@@ -22,7 +23,7 @@ const (
 )
 
 type packet struct {
-	from *endpoint
+	from conn.Endpoint
 	n    int
 	b    [maxPacket]byte
 }
@@ -49,8 +50,20 @@ func (e *endpoint) DstToString() string { return e.key }
 func (e *endpoint) DstToBytes() []byte  { return e.ip.AsSlice() }
 func (e *endpoint) DstIP() netip.Addr   { return e.ip }
 
+// udpEndpoint is an ordinary WireGuard peer, such as a router.
+type udpEndpoint struct{ addr netip.AddrPort }
+
+func (e udpEndpoint) ClearSrc()           {}
+func (e udpEndpoint) SrcToString() string { return "" }
+func (e udpEndpoint) SrcIP() netip.Addr   { return netip.Addr{} }
+func (e udpEndpoint) DstToString() string { return e.addr.String() }
+func (e udpEndpoint) DstToBytes() []byte  { b, _ := e.addr.MarshalBinary(); return b }
+func (e udpEndpoint) DstIP() netip.Addr   { return e.addr.Addr() }
+
 // Bind is the network side of one WireGuard device.
 type Bind struct {
+	udp atomic.Pointer[net.UDPConn] // nil unless listening
+
 	queue chan *packet
 
 	mu     sync.RWMutex
@@ -105,6 +118,14 @@ func (b *Bind) Close() error {
 // Send drops packets while the peer is not connected, except for the latest
 // handshake.
 func (b *Bind) Send(bufs [][]byte, ep conn.Endpoint) error {
+	if e, ok := ep.(udpEndpoint); ok {
+		if c := b.udp.Load(); c != nil {
+			for _, buf := range bufs {
+				c.WriteToUDPAddrPort(buf, e.addr)
+			}
+		}
+		return nil
+	}
 	e, ok := ep.(*endpoint)
 	if !ok {
 		return conn.ErrWrongEndpointType
@@ -127,10 +148,38 @@ func (b *Bind) Send(bufs [][]byte, ep conn.Endpoint) error {
 	return nil
 }
 
+// Listen accepts ordinary WireGuard peers on a UDP port; zero stops that.
+func (b *Bind) Listen(port uint16) error {
+	if old := b.udp.Swap(nil); old != nil {
+		old.Close()
+	}
+	if port == 0 {
+		return nil
+	}
+	c, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
+	if err != nil {
+		return err
+	}
+	b.udp.Store(c)
+	go b.pump(func(buf []byte) (int, conn.Endpoint, error) {
+		n, from, err := c.ReadFromUDPAddrPort(buf)
+		return n, udpEndpoint{netip.AddrPortFrom(from.Addr().Unmap(), from.Port())}, err
+	})
+	return nil
+}
+
 func (b *Bind) receive(from *endpoint, c net.Conn) {
+	b.pump(func(buf []byte) (int, conn.Endpoint, error) {
+		n, err := c.Read(buf)
+		return n, from, err
+	})
+}
+
+// pump moves packets to WireGuard until read fails.
+func (b *Bind) pump(read func([]byte) (int, conn.Endpoint, error)) {
 	for {
 		p := packets.Get().(*packet)
-		n, err := c.Read(p.b[:])
+		n, from, err := read(p.b[:])
 		if err != nil {
 			packets.Put(p)
 			return

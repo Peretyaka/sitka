@@ -15,6 +15,8 @@ type iface interface {
 	name() string
 	add(self netip.Addr, prefix netip.Prefix) error
 	remove(self netip.Addr, prefix netip.Prefix) error
+	addRoute(self netip.Addr, prefix netip.Prefix) error
+	delRoute(self netip.Addr, prefix netip.Prefix) error
 	// occupied lists prefixes that other interfaces already use.
 	occupied() ([]netip.Prefix, error)
 }

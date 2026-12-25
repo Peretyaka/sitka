@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"sitka/internal/daemon"
@@ -60,7 +61,8 @@ func run() error {
 	}
 	// For containers and other unattended devices.
 	if server, key := os.Getenv("SITKA_SERVER"), os.Getenv("SITKA_KEY"); server != "" && key != "" {
-		go d.KeepEnrolled(ctx, server, key)
+		shares := strings.FieldsFunc(os.Getenv("SITKA_SHARE"), func(r rune) bool { return r == ',' || r == ' ' })
+		go d.KeepEnrolled(ctx, server, key, shares)
 	}
 	srv := &http.Server{Handler: d.Handler()}
 	go func() {

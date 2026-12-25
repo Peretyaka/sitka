@@ -148,7 +148,7 @@ func (h *Hub) Connect(ctx context.Context, stream *connect.BidiStream[pb.Connect
 			}
 			continue
 		case <-c.changed:
-			out = &pb.ConnectResponse{Message: &pb.ConnectResponse_Snapshot{Snapshot: h.view(c.net)}}
+			out = &pb.ConnectResponse{Message: &pb.ConnectResponse_Snapshot{Snapshot: h.view(c)}}
 		case s := <-c.signals:
 			out = &pb.ConnectResponse{Message: &pb.ConnectResponse_Signal{Signal: s}}
 		}
@@ -243,13 +243,22 @@ func (h *Hub) update(ctx context.Context, n *network) error {
 	return nil
 }
 
-// view returns the snapshot with presence filled in.
-func (h *Hub) view(n *network) *pb.NetworkSnapshot {
+// view returns the snapshot for one node, with presence filled in.
+func (h *Hub) view(c *peerConn) *pb.NetworkSnapshot {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := proto.CloneOf(n.snapshot)
+	s := proto.CloneOf(c.net.snapshot)
+	person := func(n *pb.Node) bool { return n.UserEmail != "" }
+	if s.Isolated && slices.ContainsFunc(s.Nodes, func(n *pb.Node) bool { return n.Id == c.node && person(n) }) {
+		// Neither side learns the other's key, so they cannot connect.
+		s.Nodes = slices.DeleteFunc(s.Nodes, func(n *pb.Node) bool { return n.Id != c.node && person(n) })
+	}
 	for _, node := range s.Nodes {
-		node.Online = n.conns[node.Id] != nil
+		id := node.Id
+		if node.GatewayNodeId != "" {
+			id = node.GatewayNodeId // only the gateway knows more
+		}
+		node.Online = c.net.conns[id] != nil
 	}
 	return s
 }

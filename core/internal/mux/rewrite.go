@@ -3,6 +3,7 @@ package mux
 import (
 	"encoding/binary"
 	"net/netip"
+	"slices"
 )
 
 const (
@@ -38,12 +39,34 @@ func Translate(a netip.Addr, from, to netip.Prefix) netip.Addr {
 	return netip.AddrFrom4([4]byte(binary.BigEndian.AppendUint32(nil, v)))
 }
 
+type pair struct{ from, to netip.Prefix }
+
+// mapping translates addresses; the first matching prefix applies.
+type mapping []pair
+
+func (m mapping) covers(a netip.Addr) bool {
+	return slices.ContainsFunc(m, func(p pair) bool { return p.from.Contains(a) })
+}
+
+func (m mapping) translate(a netip.Addr) netip.Addr {
+	for _, p := range m {
+		if p.from.Contains(a) {
+			return Translate(a, p.from, p.to)
+		}
+	}
+	return a
+}
+
+func (m mapping) identity() bool {
+	return !slices.ContainsFunc(m, func(p pair) bool { return p.from != p.to })
+}
+
 // rewrite translates both addresses of a valid packet and fixes checksums.
-func rewrite(b []byte, from, to netip.Prefix) {
-	if from == to {
+func rewrite(b []byte, m mapping) {
+	if m.identity() {
 		return
 	}
-	old := rewriteHeader(b, from, to)
+	old := rewriteHeader(b, m)
 	if binary.BigEndian.Uint16(b[6:])&0x1fff != 0 {
 		return // a later fragment carries no transport header
 	}
@@ -64,15 +87,15 @@ func rewrite(b []byte, from, to netip.Prefix) {
 		// Errors quote the packet that caused them. Fixing the quoted header
 		// checksum keeps its sum constant, so the ICMP checksum stays right.
 		if len(body) >= 8 && (body[0] == 3 || body[0] == 11 || body[0] == 12) && header(body[8:]) {
-			rewriteHeader(body[8:], from, to)
+			rewriteHeader(body[8:], m)
 		}
 	}
 }
 
-func rewriteHeader(b []byte, from, to netip.Prefix) (old [8]byte) {
+func rewriteHeader(b []byte, m mapping) (old [8]byte) {
 	copy(old[:], b[12:20])
 	src, dst := addrs(b)
-	s, d := Translate(src, from, to).As4(), Translate(dst, from, to).As4()
+	s, d := m.translate(src).As4(), m.translate(dst).As4()
 	copy(b[12:], s[:])
 	copy(b[16:], d[:])
 	adjust(b[10:12], old[:], b[12:20])

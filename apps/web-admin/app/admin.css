@@ -23,6 +23,7 @@ td.actions button { padding: .2rem .55rem; margin-left: .35rem; }
 .chips > .muted { min-width: 4.5rem; }
 .chip { border: 1px solid var(--line); border-radius: 99px; padding: .1rem .3rem .1rem .7rem; }
 .chips select { padding: .15rem .4rem; max-width: 14rem; }
+pre { overflow-x: auto; margin: 0 0 .75rem; }
 .qr { display: block; width: 12rem; margin: 0 auto 1rem; background: #fff; padding: .5rem; border-radius: 8px; }
 @media (max-width: 45rem) {
   .panel { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }

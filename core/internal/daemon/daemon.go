@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -35,7 +36,7 @@ type Daemon struct {
 	mu      sync.Mutex // guards the fields below; never held during network calls
 	state   state
 	tunnels map[*link]*tunnel
-	used    map[*link]netip.Prefix // local prefixes reserved by links
+	used    map[*link][]netip.Prefix // local prefixes reserved by links; the network comes first
 }
 
 // Open creates the interface and restores networks that were up. insecure
@@ -46,7 +47,7 @@ func Open(dir string, insecure bool) (*Daemon, error) {
 	}
 	d := &Daemon{
 		path: filepath.Join(dir, "state.json"), insecure: insecure,
-		tunnels: map[*link]*tunnel{}, used: map[*link]netip.Prefix{},
+		tunnels: map[*link]*tunnel{}, used: map[*link][]netip.Prefix{},
 	}
 	var err error
 	if d.state, err = loadState(d.path); err != nil {
@@ -123,7 +124,7 @@ func (d *Daemon) attach(l *link, self netip.Addr, real netip.Prefix) (*mux.Port,
 	defer d.mu.Unlock()
 	for other, p := range d.used {
 		if other != l {
-			taken = append(taken, p)
+			taken = append(taken, p...)
 		}
 	}
 	local, err := chooseLocal(real, l.Local, taken)
@@ -134,7 +135,7 @@ func (d *Daemon) attach(l *link, self netip.Addr, real netip.Prefix) (*mux.Port,
 	if err != nil {
 		return nil, local, err
 	}
-	d.used[l] = local
+	d.used[l] = []netip.Prefix{local}
 	if l.Local != local {
 		l.Local = local
 		if err := d.state.save(d.path); err != nil {
@@ -144,12 +145,85 @@ func (d *Daemon) attach(l *link, self netip.Addr, real netip.Prefix) (*mux.Port,
 	return port, local, nil
 }
 
+// routable are the ranges a network may route into. Anything wider would let a
+// network's admin take over addresses on the internet.
+var routable = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+}
+
+func isRoutable(p netip.Prefix) bool {
+	return slices.ContainsFunc(routable, func(r netip.Prefix) bool { return r.Bits() <= p.Bits() && r.Contains(p.Addr()) })
+}
+
+// reserveRoutes chooses how this host will see the subnets of a network. Subnets
+// that find no place are left out.
+func (d *Daemon) reserveRoutes(l *link, network netip.Prefix, subnets []netip.Prefix) (out []mux.Route, err error) {
+	taken, err := d.iface.occupied()
+	if err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	taken = append(taken, network)
+	for other, p := range d.used {
+		if other != l {
+			taken = append(taken, p...)
+		}
+	}
+	reserved, chosen := []netip.Prefix{network}, map[netip.Prefix]netip.Prefix{}
+	for _, real := range subnets {
+		local, e := chooseLocal(real, l.Routes[real], taken)
+		if e != nil {
+			err = errors.Join(err, e)
+			continue
+		}
+		taken, reserved = append(taken, local), append(reserved, local)
+		chosen[real] = local
+		out = append(out, mux.Route{Real: real, Local: local})
+	}
+	d.used[l] = reserved
+	if !maps.Equal(l.Routes, chosen) {
+		l.Routes = chosen
+		err = errors.Join(err, d.state.save(d.path))
+	}
+	return out, err
+}
+
+// Share lets a network use a subnet next to this device, or stops that. The
+// network's admin must also route the subnet to this device.
+func (d *Daemon) Share(name, email, subnet string, on bool) error {
+	p, err := netip.ParsePrefix(subnet)
+	if err != nil || !isRoutable(p.Masked()) {
+		return fmt.Errorf("%q is not a private IPv4 subnet", subnet)
+	}
+	p = p.Masked()
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	l, err := d.find(name, email)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	l.Share = slices.DeleteFunc(slices.Clone(l.Share), func(q netip.Prefix) bool { return p == q })
+	if on {
+		l.Share = append(l.Share, p)
+	}
+	err = d.state.save(d.path)
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	d.stop(l)
+	_, err = d.start(l)
+	return err
+}
+
 // inVPN reports whether the host routes an address into one of the networks.
 func (d *Daemon) inVPN(a netip.Addr) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, p := range d.used {
-		if p.Contains(a) {
+	for _, prefixes := range d.used {
+		if slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(a) }) {
 			return true
 		}
 	}
@@ -363,10 +437,8 @@ func (d *Daemon) Up(ctx context.Context, name, email string) (Status, error) {
 	return t.status(), errors.Join(err, saveErr)
 }
 
-// Down stops a network. It works without the server.
-func (d *Daemon) Down(name, email string) error {
-	d.ops.Lock()
-	defer d.ops.Unlock()
+// find returns the connected network the user means.
+func (d *Daemon) find(name, email string) (*link, error) {
 	d.mu.Lock()
 	var found []*link
 	for _, l := range d.state.Links {
@@ -379,15 +451,25 @@ func (d *Daemon) Down(name, email string) error {
 	d.mu.Unlock()
 	switch len(found) {
 	case 0:
-		return errors.New("network is not up: " + name)
+		return nil, errors.New("network is not up: " + name)
 	case 1:
-	default:
-		return errors.New(name + " is ambiguous, use organization/name and account")
+		return found[0], nil
 	}
-	d.stop(found[0])
+	return nil, errors.New(name + " is ambiguous, use organization/name and account")
+}
+
+// Down stops a network. It works without the server.
+func (d *Daemon) Down(name, email string) error {
+	d.ops.Lock()
+	defer d.ops.Unlock()
+	l, err := d.find(name, email)
+	if err != nil {
+		return err
+	}
+	d.stop(l)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	found[0].Up = false
+	l.Up = false
 	return d.state.save(d.path)
 }
 
@@ -396,29 +478,40 @@ type PeerStatus struct {
 	User      string     `json:"user"`
 	IP        netip.Addr `json:"ip"` // as seen by this host
 	Online    bool       `json:"online"`
-	Path      string     `json:"path"` // an address, "relay", or empty
+	Path      string     `json:"path"`          // an address, "relay", or empty
+	Via       string     `json:"via,omitempty"` // gateway of an ordinary WireGuard device
 	Connected bool       `json:"connected"`
 	Rx        int64      `json:"rx"`
 	Tx        int64      `json:"tx"`
 }
 
 type Status struct {
-	Network string       `json:"network"`
-	Server  string       `json:"server"`
-	Email   string       `json:"email"`
-	IP      netip.Addr   `json:"ip"`
-	Local   netip.Prefix `json:"local"`
-	Real    netip.Prefix `json:"real"` // differs from local if remapped
-	Error   string       `json:"error,omitempty"`
-	Peers   []PeerStatus `json:"peers"`
+	Network string        `json:"network"`
+	Server  string        `json:"server"`
+	Email   string        `json:"email"`
+	IP      netip.Addr    `json:"ip"`
+	Local   netip.Prefix  `json:"local"`
+	Real    netip.Prefix  `json:"real"` // differs from local if remapped
+	Error   string        `json:"error,omitempty"`
+	Peers   []PeerStatus  `json:"peers"`
+	Routes  []RouteStatus `json:"routes"`
+	// Shared subnets are in use by the network; Offered ones wait for its admin.
+	Shared  []netip.Prefix `json:"shared"`
+	Offered []netip.Prefix `json:"offered"`
+}
+
+type RouteStatus struct {
+	Real  netip.Prefix `json:"real"`
+	Local netip.Prefix `json:"local"`
+	Via   string       `json:"via"`
 }
 
 func (t *tunnel) status() Status {
 	s := Status{Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.err != nil {
-		s.Error = t.err.Error()
+	if err := errors.Join(t.err, t.notice); err != nil {
+		s.Error = err.Error()
 	}
 	if t.dev == nil {
 		return s
@@ -428,11 +521,24 @@ func (t *tunnel) status() Status {
 	if err != nil {
 		s.Error = err.Error()
 	}
+	s.Routes, s.Shared, s.Offered = t.routes, t.shared, t.offered
 	for key, p := range t.peers {
 		st := stats[key]
+		if p.conn == nil { // attached to this gateway
+			up := time.Since(st.Handshake) < handshakeTTL
+			s.Peers = append(s.Peers, PeerStatus{Name: p.node.Name, IP: mux.Translate(p.ip, t.real, t.local), Online: up, Connected: up, Path: "WireGuard", Rx: st.Rx, Tx: st.Tx})
+			continue
+		}
 		s.Peers = append(s.Peers, PeerStatus{
 			Name: p.node.Name, User: p.node.UserEmail, IP: mux.Translate(p.ip, t.real, t.local), Online: p.node.Online,
 			Path: p.conn.Path(), Connected: p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL, Rx: st.Rx, Tx: st.Tx,
+		})
+	}
+	for _, v := range t.behind {
+		g := t.peers[v.gateway]
+		s.Peers = append(s.Peers, PeerStatus{
+			Name: v.node.Name, IP: mux.Translate(v.ip, t.real, t.local), Online: v.node.Online, Via: g.node.Name,
+			Connected: g.conn.Path() != "" && time.Since(stats[v.gateway].Handshake) < handshakeTTL,
 		})
 	}
 	slices.SortFunc(s.Peers, func(a, b PeerStatus) int { return a.IP.Compare(b.IP) })

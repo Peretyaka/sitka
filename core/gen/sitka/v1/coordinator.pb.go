@@ -31,7 +31,13 @@ type Node struct {
 	PublicKey []byte `protobuf:"bytes,4,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	Ip        string `protobuf:"bytes,5,opt,name=ip,proto3" json:"ip,omitempty"`
 	// Чи підключений вузол до coordinator. Заповнює coordinator.
-	Online        bool `protobuf:"varint,6,opt,name=online,proto3" json:"online,omitempty"`
+	Online bool `protobuf:"varint,6,opt,name=online,proto3" json:"online,omitempty"`
+	// Підмережі, доступні через цей вузол.
+	Routes []string `protobuf:"bytes,7,rep,name=routes,proto3" json:"routes,omitempty"`
+	// Звичайний WireGuard-пристрій (роутер): доступний лише через вузол-шлюз.
+	GatewayNodeId string `protobuf:"bytes,8,opt,name=gateway_node_id,json=gatewayNodeId,proto3" json:"gateway_node_id,omitempty"`
+	// UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
+	GatewayPort   uint32 `protobuf:"varint,9,opt,name=gateway_port,json=gatewayPort,proto3" json:"gateway_port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -108,12 +114,35 @@ func (x *Node) GetOnline() bool {
 	return false
 }
 
+func (x *Node) GetRoutes() []string {
+	if x != nil {
+		return x.Routes
+	}
+	return nil
+}
+
+func (x *Node) GetGatewayNodeId() string {
+	if x != nil {
+		return x.GatewayNodeId
+	}
+	return ""
+}
+
+func (x *Node) GetGatewayPort() uint32 {
+	if x != nil {
+		return x.GatewayPort
+	}
+	return 0
+}
+
 type NetworkSnapshot struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NetworkId     string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Cidr          string                 `protobuf:"bytes,3,opt,name=cidr,proto3" json:"cidr,omitempty"`
-	Nodes         []*Node                `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	NetworkId string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Cidr      string                 `protobuf:"bytes,3,opt,name=cidr,proto3" json:"cidr,omitempty"`
+	Nodes     []*Node                `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	// Люди бачать лише сервери й роутери. Застосовує coordinator.
+	Isolated      bool `protobuf:"varint,5,opt,name=isolated,proto3" json:"isolated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -174,6 +203,13 @@ func (x *NetworkSnapshot) GetNodes() []*Node {
 		return x.Nodes
 	}
 	return nil
+}
+
+func (x *NetworkSnapshot) GetIsolated() bool {
+	if x != nil {
+		return x.Isolated
+	}
+	return false
 }
 
 type Hello struct {
@@ -885,7 +921,7 @@ var File_sitka_v1_coordinator_proto protoreflect.FileDescriptor
 
 const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\n" +
-	"\x1asitka/v1/coordinator.proto\x12\bsitka.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x90\x01\n" +
+	"\x1asitka/v1/coordinator.proto\x12\bsitka.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf3\x01\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -894,13 +930,17 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\n" +
 	"public_key\x18\x04 \x01(\fR\tpublicKey\x12\x0e\n" +
 	"\x02ip\x18\x05 \x01(\tR\x02ip\x12\x16\n" +
-	"\x06online\x18\x06 \x01(\bR\x06online\"~\n" +
+	"\x06online\x18\x06 \x01(\bR\x06online\x12\x16\n" +
+	"\x06routes\x18\a \x03(\tR\x06routes\x12&\n" +
+	"\x0fgateway_node_id\x18\b \x01(\tR\rgatewayNodeId\x12!\n" +
+	"\fgateway_port\x18\t \x01(\rR\vgatewayPort\"\x9a\x01\n" +
 	"\x0fNetworkSnapshot\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04cidr\x18\x03 \x01(\tR\x04cidr\x12$\n" +
-	"\x05nodes\x18\x04 \x03(\v2\x0e.sitka.v1.NodeR\x05nodes\"6\n" +
+	"\x05nodes\x18\x04 \x03(\v2\x0e.sitka.v1.NodeR\x05nodes\x12\x1a\n" +
+	"\bisolated\x18\x05 \x01(\bR\bisolated\"6\n" +
 	"\x05Hello\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\";\n" +

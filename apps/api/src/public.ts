@@ -2,22 +2,19 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { sql, type ExpressionBuilder } from 'kysely';
+import type { ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
+import { allocateIp, lockNetwork } from './allocate.js';
 import {
   checkCredentials, ClientGuard, credentials, CurrentUser, isMachine, openSession, SessionHash, type Principal,
 } from './auth.js';
 import { DB, type Database, type Db } from './db.js';
 import { DeviceController } from './device.js';
 import { Validate } from './http.js';
-import { freeIp } from './ip.js';
+import { wireguardKey } from './validation.js';
 
-const publicKey = z.string().refine((key) => {
-  const raw = Buffer.from(key, 'base64');
-  return raw.length === 32 && raw.toString('base64') === key;
-}, 'must be a WireGuard public key');
-const joinInput = z.object({ name: z.string().trim().min(1).max(100), public_key: publicKey });
-const logoutInput = z.object({ public_keys: z.array(publicKey).max(1000).default([]) }).prefault({});
+const joinInput = z.object({ name: z.string().trim().min(1).max(100), public_key: wireguardKey });
+const logoutInput = z.object({ public_keys: z.array(wireguardKey).max(1000).default([]) }).prefault({});
 
 @Controller('v1')
 export class LoginController {
@@ -67,8 +64,7 @@ export class ClientController {
   @Post('networks/:id/join') @HttpCode(200)
   join(@CurrentUser() user: Principal, @Param('id') id: string, @Body(new Validate(joinInput)) input: z.infer<typeof joinInput>) {
     return this.db.transaction().execute(async (tx) => {
-      // Serialises address allocation within a network.
-      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}::uuid::text, 0))`.execute(tx);
+      await lockNetwork(tx, id);
       const network = await this.accessible(tx, user).where('networks.id', '=', id).executeTakeFirst();
       if (!network) throw new NotFoundException('not found');
 
@@ -76,9 +72,8 @@ export class ClientController {
         .where('network_id', '=', id).where('public_key', '=', input.public_key).executeTakeFirst();
       if (removed) throw new ForbiddenException('this device was removed by an administrator');
 
-      const nodes = await tx.selectFrom('nodes').select((eb) => ['id', 'public_key', 'ip', this.owned(eb, user).as('owned')])
-        .where('network_id', '=', id).execute();
-      const existing = nodes.find((node) => node.public_key === input.public_key);
+      const existing = await tx.selectFrom('nodes').select((eb) => ['id', 'public_key', 'ip', this.owned(eb, user).as('owned')])
+        .where('network_id', '=', id).where('public_key', '=', input.public_key).executeTakeFirst();
       if (existing) {
         if (!existing.owned) throw new ConflictException('key is already in use');
         await tx.updateTable('nodes').set({ name: input.name }).where('id', '=', existing.id).execute();
@@ -90,8 +85,7 @@ export class ClientController {
           .where((eb) => eb.or([eb('used_at', 'is', null), eb('reusable', '=', true)])).returning('id').executeTakeFirst();
         if (!claimed) throw new ForbiddenException('the enrollment key has already been used');
       }
-      const ip = freeIp(network.cidr, nodes.map((node) => node.ip));
-      if (!ip) throw new ConflictException('network has no free addresses');
+      const ip = await allocateIp(tx, network);
       const node = await tx.insertInto('nodes')
         .values({ organization_id: network.organization_id, network_id: id, ip, ...input, ...(isMachine(user) ? { user_id: null, enrollment_key_id: user.key_id } : { user_id: user.id, enrollment_key_id: null }) })
         .returning('id').executeTakeFirstOrThrow();

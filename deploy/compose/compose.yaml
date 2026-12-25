@@ -108,7 +108,27 @@ services:
     devices: [/dev/net/tun]
     volumes: ["admin-vpn:/var/lib/sitka"]
 
+  # Шлюз для роутерів та інших пристроїв зі звичайним WireGuard. Див. README.
+  gateway:
+    profiles: [gateway]
+    image: ${SITKA_NODE_IMAGE:-sitka-node:dev}
+    build:
+      context: ../..
+      dockerfile: core/Dockerfile
+      target: node
+    restart: unless-stopped
+    hostname: sitka-gateway
+    environment:
+      SITKA_SERVER: *public-url
+      SITKA_KEY: ${GATEWAY_KEY:-}
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun]
+    volumes: ["gateway:/var/lib/sitka"]
+    ports: ["${GATEWAY_BIND:-0.0.0.0:51820}:51820/udp"]
+
 volumes:
+  gateway:
   admin-vpn:
   db:
   caddy:

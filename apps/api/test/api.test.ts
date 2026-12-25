@@ -199,6 +199,50 @@ test('servers connect with enrollment keys', async (t) => {
   await call(adm, once.key, 'GET', '/v1/me', undefined, 401);
 });
 
+test('routes, gateways and isolation', async () => {
+  const root = await adminLogin('root@example.com');
+  const me = await call(adm, root, 'GET', '/v1/me');
+  const org = `/v1/organizations/${me.organizations[0].id}`;
+  const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'sites', cidr: '10.4.0.0/24' })).id;
+  const enroll = async (name: string) => {
+    const { key: token } = await call(adm, root, 'POST', `${org}/keys`, { network_id: net, name });
+    return (await call(pub, token, 'POST', `/v1/networks/${net}/join`, { name, public_key: key() })).id;
+  };
+  const [server, gate] = [await enroll('server'), await enroll('gate')];
+  const nodes = async () => (await access.getNetworkSnapshot({ networkId: net })).snapshot!;
+  const route = (node_id: string, cidr: string, want?: number) => call(adm, root, 'POST', `${org}/routes`, { node_id, cidr }, want);
+
+  const { id: routeId } = await route(server, '192.168.10.7/24');
+  for (const cidr of ['192.168.10.128/25', '10.0.0.0/8']) await route(gate, cidr, 409);
+  for (const cidr of ['8.8.8.0/24', '0.0.0.0/0', '172.0.0.0/8']) await route(gate, cidr, 400);
+  await route(key(), '192.168.11.0/24', 400);
+
+  const device = (body: object, want?: number) => call(adm, root, 'POST', `${org}/wireguard-devices`, { name: 'router', gateway_id: gate, ...body }, want);
+  await device({}, 400);
+  for (const endpoint of ['vpn.example.com', 'a b:1', 'x:70000', 'x:1\nPostUp = y']) {
+    await call(adm, root, 'PUT', `${org}/nodes/${gate}/gateway`, { endpoint }, 400);
+  }
+  await call(adm, root, 'PUT', `${org}/nodes/${gate}/gateway`, { endpoint: 'vpn.example.com:51820' });
+  const router = await device({});
+  assert.equal(router.ip, '10.4.0.3');
+  assert.match(router.config, /Endpoint = vpn\.example\.com:51820\nAllowedIPs = 10\.4\.0\.0\/24, 192\.168\.10\.0\/24\n/);
+  await route(router.id, '192.168.88.0/24');
+  await call(adm, root, 'PUT', `${org}/nodes/${gate}/gateway`, { endpoint: null }, 409);
+  await call(adm, root, 'PUT', `${org}/nodes/${router.id}/gateway`, { endpoint: 'x:1' }, 409);
+  const own = key();
+  assert.ok(!(await device({ name: 'second', public_key: own })).config.includes(own));
+
+  await call(adm, root, 'PATCH', `${org}/networks/${net}`, { isolated: true });
+  const snapshot = await nodes();
+  assert.equal(snapshot.isolated, true);
+  assert.deepEqual(snapshot.nodes.map((n) => [n.name, n.routes, n.gatewayNodeId, n.gatewayPort]), [
+    ['server', ['192.168.10.0/24'], '', 0], ['gate', [], '', 51820], ['router', ['192.168.88.0/24'], gate, 0], ['second', [], gate, 0],
+  ]);
+  await call(adm, root, 'DELETE', `${org}/routes/${routeId}`);
+  await call(adm, root, 'DELETE', `${org}/nodes/${gate}`); // takes its devices and their routes along
+  assert.deepEqual((await nodes()).nodes.map((n) => [n.name, n.routes]), [['server', []]]);
+});
+
 test('concurrent joins get distinct addresses', async () => {
   const root = await adminLogin('root@example.com');
   const me = await call(adm, root, 'GET', '/v1/me');

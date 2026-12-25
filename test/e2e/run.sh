@@ -8,7 +8,7 @@ finish() {
   rm -f "$JAR" "$SIGNIN"
   [ $code = 0 ] || dc logs --tail 20 alice bob carol coordinator api-internal proxy || true
   [ -z "${KEEP:-}" ] || exit $code # KEEP=1 leaves the containers for debugging
-  dc --profile admin-vpn down -t 2 >/dev/null 2>&1 || true
+  dc --profile admin-vpn --profile gate down -t 2 >/dev/null 2>&1 || true
   exit $code
 }
 trap finish EXIT
@@ -88,6 +88,34 @@ for pair in bob:10.7.0.1 carol:100.64.0.1; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 on alice ping -c2 -W1 -s 3000 100.64.0.1 >/dev/null || die "fragmented packets"
+
+step "subnets behind bob and behind a router with plain WireGuard"
+KEYS=$(api POST "/organizations/$ORG1/keys" "{\"name\":\"gate\",\"network_id\":\"$NET1\"}")
+KEY=$(jq -r .key <<<"$KEYS") dc --profile gate up -d --no-deps gate 2>/dev/null
+node_id() { api GET "/organizations/$ORG1/nodes" | jq -er ".[] | select(.name == \"$1\") | .id"; }
+retry node_id gate
+api PUT "/organizations/$ORG1/nodes/$(node_id gate)/gateway" '{"endpoint":"172.31.250.12:51820"}' >/dev/null
+CONF=$(api POST "/organizations/$ORG1/wireguard-devices" "{\"name\":\"mikrotik\",\"gateway_id\":\"$(node_id gate)\"}" | jq -r .config)
+on mikrotik sh -c 'mkdir -p /etc/wireguard && cat > /etc/wireguard/wg0.conf && wg-quick up wg0 2>/dev/null' <<<"$CONF"
+route() { api POST "/organizations/$ORG1/routes" "{\"cidr\":\"$1\",\"node_id\":\"$(node_id "$2")\"}" >/dev/null; }
+route 192.168.88.0/24 mikrotik; route 172.31.252.0/24 bob
+MIK=$(api GET "/organizations/$ORG1/nodes" | jq -r '.[] | select(.name == "mikrotik") | .ip')
+retry on alice ping -c1 -W1 "$MIK"
+[ "$(on alice wget -T 5 -qO- http://192.168.88.1/name)" = mikrotik ] || die "the router's subnet"
+on mikrotik ping -c1 -W2 10.7.0.2 >/dev/null || die "the router cannot reach alice"
+if on alice wget -T 2 -qO- http://172.31.252.50/name 2>/dev/null; then die "a subnet is open without its owner's consent"; fi
+sitka bob status | grep -q 'shares' && die "bob shares without consent"
+sitka bob share first/office 172.31.252.0/24
+retry on alice wget -T 2 -qO- http://172.31.252.50/name
+[ "$(on alice wget -qO- http://172.31.252.50/name)" = printer ] || die "the shared subnet"
+on alice ping -c1 -W2 172.31.252.50 >/dev/null || die "ping into the shared subnet"
+sitka alice status | grep through
+api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":true}' >/dev/null
+hidden() { ! sitka alice status | grep -q bob@example.com && ! on alice ping -c1 -W1 10.7.0.1; }
+retry hidden
+on alice ping -c1 -W2 "$MIK" >/dev/null || die "isolation cut a router"
+api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":false}' >/dev/null
+retry on alice wget -T 2 -qO- http://172.31.252.50/name
 
 step "restart keeps networks and addresses"
 dc restart -t 3 alice 2>/dev/null

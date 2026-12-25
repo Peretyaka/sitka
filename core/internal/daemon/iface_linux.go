@@ -70,6 +70,14 @@ func (i *linuxIface) remove(self netip.Addr, p netip.Prefix) error {
 	return errors.Join(netlink.RouteDel(i.route(self, p)), netlink.AddrDel(i.link, i.addr(self)))
 }
 
+func (i *linuxIface) addRoute(self netip.Addr, p netip.Prefix) error {
+	return netlink.RouteReplace(i.route(self, p))
+}
+
+func (i *linuxIface) delRoute(self netip.Addr, p netip.Prefix) error {
+	return netlink.RouteDel(i.route(self, p))
+}
+
 func (i *linuxIface) occupied() ([]netip.Prefix, error) {
 	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {

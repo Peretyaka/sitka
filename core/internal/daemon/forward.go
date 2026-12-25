@@ -84,9 +84,9 @@ func (d *Daemon) Enroll(ctx context.Context, server, key string) (client.Account
 
 // KeepEnrolled connects an unattended device to the network of its key, retrying
 // until it succeeds. After that the network restores itself.
-func (d *Daemon) KeepEnrolled(ctx context.Context, server, key string) {
+func (d *Daemon) KeepEnrolled(ctx context.Context, server, key string, shares []string) {
 	for {
-		err := d.enrollAndUp(ctx, server, key)
+		err := d.enrollAndUp(ctx, server, key, shares)
 		if err == nil || ctx.Err() != nil {
 			return
 		}
@@ -98,7 +98,7 @@ func (d *Daemon) KeepEnrolled(ctx context.Context, server, key string) {
 	}
 }
 
-func (d *Daemon) enrollAndUp(ctx context.Context, server, key string) error {
+func (d *Daemon) enrollAndUp(ctx context.Context, server, key string, shares []string) error {
 	a, err := d.Enroll(ctx, server, key)
 	if err != nil {
 		return err
@@ -106,11 +106,17 @@ func (d *Daemon) enrollAndUp(ctx context.Context, server, key string) error {
 	networks, problems := d.Networks(ctx)
 	for _, n := range networks {
 		if n.Server == a.Server && n.Email == a.Email {
-			if n.Up {
-				return nil
+			if !n.Up {
+				if _, err := d.Up(ctx, n.ID, n.Email); err != nil {
+					return err
+				}
 			}
-			_, err := d.Up(ctx, n.ID, n.Email)
-			return err
+			for _, subnet := range shares {
+				if err := d.Share(n.ID, n.Email, subnet, true); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 	}
 	return errors.New(strings.Join(append([]string{"the key gives no network"}, problems...), "; "))

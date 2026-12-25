@@ -119,16 +119,19 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
   },
 
   async getNetworkSnapshot({ networkId }) {
-    const network = UUID.test(networkId) && await db.selectFrom('networks').select(['id', 'name', 'cidr'])
+    const network = UUID.test(networkId) && await db.selectFrom('networks').select(['id', 'name', 'cidr', 'isolated'])
       .where('id', '=', networkId).executeTakeFirst();
     if (!network) throw new ConnectError('no such network', Code.NotFound);
-    const nodes = await db.selectFrom('active_nodes').select(['id', 'name', 'user_email', 'public_key', 'ip'])
+    const nodes = await db.selectFrom('active_nodes').selectAll()
       .where('network_id', '=', networkId).orderBy('ip').execute();
+    const routes = await db.selectFrom('network_routes').select(['node_id', 'cidr']).where('network_id', '=', networkId).orderBy('cidr').execute();
     return {
       snapshot: {
-        networkId: network.id, name: network.name, cidr: network.cidr,
+        networkId: network.id, name: network.name, cidr: network.cidr, isolated: network.isolated,
         nodes: nodes.map((n) => ({
           id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,
+          routes: routes.filter((r) => r.node_id === n.id).map((r) => r.cidr),
+          gatewayNodeId: n.gateway_id ?? '', gatewayPort: Number(n.endpoint?.split(':')[1] ?? 0),
         })),
       },
     };

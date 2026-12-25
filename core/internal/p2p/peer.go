@@ -109,6 +109,7 @@ func (b *Bind) Remove(key string) {
 
 // RemoveAll closes every connection.
 func (b *Bind) RemoveAll() {
+	b.Listen(0)
 	b.mu.RLock()
 	var keys []string
 	for k := range b.peers {

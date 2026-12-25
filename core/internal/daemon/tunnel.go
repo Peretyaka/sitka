@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 	"sitka/internal/client"
 	"sitka/internal/mux"
 	"sitka/internal/p2p"
+	"sitka/internal/share"
 )
 
 const (
@@ -32,9 +35,17 @@ const (
 )
 
 type peer struct {
-	node *pb.Node
-	ip   netip.Addr
-	conn *p2p.Peer
+	node   *pb.Node
+	ip     netip.Addr
+	conn   *p2p.Peer // nil for an ordinary WireGuard device attached to this gateway
+	config string    // as last given to WireGuard
+}
+
+// indirect is an ordinary WireGuard device behind another node.
+type indirect struct {
+	node    *pb.Node
+	ip      netip.Addr
+	gateway string // key in tunnel.peers
 }
 
 // tunnel runs one network until its context is cancelled.
@@ -48,8 +59,10 @@ type tunnel struct {
 	out     chan *pb.ConnectRequest
 
 	// Used only by the run goroutine.
-	private []byte
-	node    client.Node
+	private   []byte
+	node      client.Node
+	listening uint16 // open for ordinary WireGuard devices
+	share     *share.Share
 
 	mu    sync.Mutex // guards the fields below
 	relay *pb.Relay
@@ -60,6 +73,12 @@ type tunnel struct {
 	local netip.Prefix
 	peers map[string]*peer // by public key, hex
 	err   error
+	// Problems that do not stop the network.
+	notice  error
+	behind  []indirect
+	routes  []RouteStatus
+	shared  []netip.Prefix
+	offered []netip.Prefix
 }
 
 func (t *tunnel) run(ctx context.Context) {
@@ -162,7 +181,7 @@ func (t *tunnel) follow(ctx context.Context) (healthy bool, err error) {
 		case *pb.ConnectResponse_Signal:
 			t.mu.Lock()
 			for _, p := range t.peers {
-				if p.node.Id == m.Signal.NodeId {
+				if p.conn != nil && p.node.Id == m.Signal.NodeId {
 					p.conn.Receive(m.Signal.Payload)
 				}
 			}
@@ -206,17 +225,27 @@ func (t *tunnel) connect(cidr netip.Prefix) error {
 
 func (t *tunnel) disconnect() {
 	t.mu.Lock()
-	port, bind, dev, local := t.port, t.bind, t.dev, t.local
-	t.port, t.bind, t.dev, t.peers = nil, nil, nil, nil
+	port, bind, dev, local, routes := t.port, t.bind, t.dev, t.local, t.routes
+	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
 	if dev == nil {
 		return
+	}
+	for _, r := range routes {
+		if err := t.d.iface.delRoute(port.Self(), r.Local); err != nil {
+			slog.Warn("cleanup", "network", t.link.Label, "err", err)
+		}
 	}
 	if err := t.d.iface.remove(port.Self(), local); err != nil {
 		slog.Warn("cleanup", "network", t.link.Label, "err", err)
 	}
 	dev.Close() // also closes the port
 	bind.RemoveAll()
+	t.listening = 0
+	if t.share != nil {
+		t.share.Close()
+		t.share = nil
+	}
 	slog.Info("network down", "network", t.link.Label)
 }
 
@@ -234,51 +263,133 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 			return err
 		}
 	}
+	v, err := parseSnapshot(s, cidr, t.node.ID)
+	if err != nil {
+		return err
+	}
 	seen := map[string]bool{}
-	for _, n := range s.Nodes {
-		if n.Id == t.node.ID {
-			continue
-		}
-		ip, err := netip.ParseAddr(n.Ip)
-		if err != nil || !cidr.Contains(ip) || len(n.PublicKey) != 32 {
-			return fmt.Errorf("server sent an invalid node %q", n.Name)
-		}
-		key := hex.EncodeToString(n.PublicKey)
-		seen[key] = true
+	for _, w := range v.peers {
+		seen[w.key] = true
 		t.mu.Lock()
-		p := t.peers[key]
+		p := t.peers[w.key]
 		t.mu.Unlock()
-		if p == nil {
-			p = &peer{conn: t.bind.Add(key, t.peerConfig(n.Id))}
+		if p != nil && (p.conn == nil) != w.attached {
+			t.removePeer(w.key)
+			p = nil
 		}
-		if p.ip != ip {
-			err := t.dev.IpcSet(fmt.Sprintf("public_key=%s\nendpoint=%s\npersistent_keepalive_interval=25\nreplace_allowed_ips=true\nallowed_ip=%s/32\n", key, key, ip))
-			if err != nil {
+		if p == nil {
+			p = &peer{}
+			if !w.attached {
+				p.conn = t.bind.Add(w.key, t.peerConfig(w.node.Id))
+			}
+		}
+		config := "public_key=" + w.key + "\n"
+		if !w.attached {
+			config += "endpoint=" + w.key + "\npersistent_keepalive_interval=25\n"
+		}
+		config += "replace_allowed_ips=true\n"
+		for _, a := range w.allowed {
+			config += "allowed_ip=" + a.String() + "\n"
+		}
+		if p.config != config {
+			if err := t.dev.IpcSet(config); err != nil {
 				return err
 			}
 		}
 		t.mu.Lock()
-		p.node, p.ip = n, ip
-		t.peers[key] = p
+		p.node, p.ip, p.config = w.node, w.ip, config
+		t.peers[w.key] = p
 		t.mu.Unlock()
-		p.conn.SetOnline(n.Online)
+		if p.conn != nil {
+			p.conn.SetOnline(w.node.Online)
+		}
 	}
 	t.mu.Lock()
+	t.behind = nil // refers to peers that may go now
 	var gone []string
 	for key := range t.peers {
 		if !seen[key] {
 			gone = append(gone, key)
-			delete(t.peers, key)
 		}
 	}
 	t.mu.Unlock()
 	for _, key := range gone {
-		if err := t.dev.IpcSet("public_key=" + key + "\nremove=true\n"); err != nil {
+		if err := t.removePeer(key); err != nil {
 			return err
 		}
-		t.bind.Remove(key)
+	}
+	notice := v.problems
+	if v.port != t.listening {
+		err := t.bind.Listen(v.port)
+		notice = errors.Join(notice, err)
+		if t.listening = v.port; err != nil {
+			t.listening = 0 // try again with the next snapshot
+		}
+	}
+	notice = errors.Join(notice, t.applyRoutes(v))
+	t.mu.Lock()
+	t.behind, t.notice = v.behind, notice
+	t.mu.Unlock()
+	if notice != nil {
+		slog.Warn("network problem", "network", t.link.Label, "err", notice)
 	}
 	return nil
+}
+
+func (t *tunnel) removePeer(key string) error {
+	t.mu.Lock()
+	delete(t.peers, key)
+	t.mu.Unlock()
+	err := t.dev.IpcSet("public_key=" + key + "\nremove=true\n")
+	t.bind.Remove(key)
+	return err
+}
+
+// applyRoutes makes subnets of other nodes reachable and serves our own.
+func (t *tunnel) applyRoutes(v *view) error {
+	t.d.mu.Lock()
+	allowed := slices.Clone(t.link.Share)
+	t.d.mu.Unlock()
+	var shared []netip.Prefix
+	offered := slices.Clone(allowed)
+	for _, r := range v.own {
+		if slices.ContainsFunc(allowed, func(a netip.Prefix) bool { return a.Bits() <= r.Bits() && a.Contains(r.Addr()) }) {
+			shared = append(shared, r)
+			offered = slices.DeleteFunc(offered, r.Overlaps)
+		}
+	}
+	remote, problems := t.d.reserveRoutes(t.link, t.local, slices.SortedFunc(maps.Keys(v.via), netip.Prefix.Compare))
+	if len(shared) > 0 && t.share == nil {
+		t.share = share.New(mtu, t.port.Send)
+	}
+	routes := mux.Routes{Remote: remote, Transit: v.transit, Shared: shared}
+	if t.share != nil {
+		routes.Deliver = t.share.Deliver
+	}
+	if err := t.port.SetRoutes(routes); err != nil {
+		return errors.Join(problems, err)
+	}
+	var now []RouteStatus
+	for _, r := range remote {
+		now = append(now, RouteStatus{r.Real, r.Local, v.via[r.Real]})
+	}
+	had := func(list []RouteStatus, p netip.Prefix) bool {
+		return slices.ContainsFunc(list, func(r RouteStatus) bool { return r.Local == p })
+	}
+	for _, r := range t.routes {
+		if !had(now, r.Local) {
+			problems = errors.Join(problems, t.d.iface.delRoute(t.port.Self(), r.Local))
+		}
+	}
+	for _, r := range now {
+		if !had(t.routes, r.Local) {
+			problems = errors.Join(problems, t.d.iface.addRoute(t.port.Self(), r.Local))
+		}
+	}
+	t.mu.Lock()
+	t.routes, t.shared, t.offered = now, shared, offered
+	t.mu.Unlock()
+	return problems
 }
 
 func (t *tunnel) peerConfig(nodeID string) p2p.Config {

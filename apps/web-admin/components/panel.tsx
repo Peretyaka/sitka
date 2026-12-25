@@ -1,13 +1,13 @@
 import { useEffect, useState, type FC } from 'react';
 import { Alert, api } from '@sitka/ui';
-import { Devices, Groups, Keys, Members, Networks, OrganizationLog } from './organization';
+import { Devices, Groups, Keys, Members, Networks, OrganizationLog, Routers, Routes } from './organization';
 import { Organizations, PlatformLog, Providers, Users } from './platform';
 import type { Me } from './types';
 
 export interface SectionProps { org: string; me: Me; reloadMe: () => void }
 
 const ORGANIZATION: Record<string, FC<SectionProps>> = {
-  Members, Groups, Networks, Devices, 'Server keys': Keys, Log: OrganizationLog,
+  Members, Groups, Networks, Devices, 'Server keys': Keys, Routes, Routers, Log: OrganizationLog,
 };
 const PLATFORM: Record<string, FC<SectionProps>> = {
   Organizations, Users, 'Sign-in services': Providers, 'Platform log': PlatformLog,
