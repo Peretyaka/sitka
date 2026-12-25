@@ -1,0 +1,147 @@
+import { timingSafeEqual } from 'node:crypto';
+import { create } from '@bufbuild/protobuf';
+import { timestampFromDate } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
+import { expressConnectMiddleware } from '@connectrpc/connect-express';
+import { Logger } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
+import pg from 'pg';
+import { hashToken } from './auth.js';
+import type { Db } from './db.js';
+import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
+
+const HEARTBEAT_MS = 15_000;
+
+interface Change { all?: true; network?: string; session?: string }
+
+/** Relays PostgreSQL notifications, reconnecting when the connection breaks. */
+export class ChangeFeed {
+  private readonly log = new Logger('ChangeFeed');
+  private readonly listeners = new Set<(change: Change) => void>();
+  private client?: pg.Client;
+  private connected = false;
+  private stopped = false;
+
+  constructor(private readonly url: string) {
+    void this.run();
+  }
+
+  /** The first change is always `all`, sent once notifications are flowing. */
+  subscribe(listener: (change: Change) => void) {
+    this.listeners.add(listener);
+    if (this.connected) listener({ all: true });
+    return () => { this.listeners.delete(listener); };
+  }
+
+  async stop() {
+    this.stopped = true;
+    await this.client?.end().catch(() => {});
+  }
+
+  private emit(change: Change) {
+    for (const listener of this.listeners) listener(change);
+  }
+
+  private async run() {
+    while (!this.stopped) {
+      const client = new pg.Client({ connectionString: this.url, keepAlive: true, query_timeout: 10_000, connectionTimeoutMillis: 10_000 });
+      this.client = client;
+      const closed = new Promise<void>((resolve) => { client.once('end', resolve); client.on('error', () => resolve()); });
+      let probe: NodeJS.Timeout | undefined;
+      try {
+        client.on('notification', (n) => this.emit(JSON.parse(n.payload ?? '{}') as Change));
+        await client.connect();
+        await client.query('LISTEN sitka');
+        this.connected = true;
+        this.emit({ all: true });
+        probe = setInterval(() => { client.query('SELECT 1').catch(() => client.end().catch(() => {})); }, 30_000);
+        await closed;
+      } catch (error) {
+        this.log.error(`cannot listen for changes: ${(error as Error).message}`);
+      }
+      clearInterval(probe);
+      this.connected = false;
+      client.end().catch(() => {});
+      if (!this.stopped) await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
+
+async function* watch(feed: ChangeFeed, signal: AbortSignal): AsyncGenerator<WatchChangesResponse> {
+  let pending: Change[] = [];
+  let wake = () => {};
+  const unsubscribe = feed.subscribe((change) => { pending.push(change); wake(); });
+  const abort = () => wake();
+  signal.addEventListener('abort', abort);
+  try {
+    while (!signal.aborted) {
+      if (!pending.length) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, HEARTBEAT_MS);
+          wake = () => { clearTimeout(timer); resolve(); };
+        });
+      }
+      const batch = pending;
+      pending = [];
+      yield create(WatchChangesResponseSchema, {
+        all: batch.some((c) => c.all),
+        networkIds: [...new Set(batch.flatMap((c) => c.network ?? []))],
+        closedSessionIds: batch.flatMap((c) => c.session ?? []),
+      });
+    }
+  } finally {
+    unsubscribe();
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.service(AccessService, {
+  async authenticate({ token, nodeId }) {
+    const hash = hashToken(token);
+    const session = await db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id')
+      .select(['sessions.user_id', 'sessions.expires_at'])
+      .where('token_hash', '=', hash).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
+      .executeTakeFirst();
+    if (!session) throw new ConnectError('not signed in', Code.Unauthenticated);
+    const node = UUID.test(nodeId) && await db.selectFrom('nodes').innerJoin('active_nodes', 'active_nodes.id', 'nodes.id')
+      .select('nodes.network_id')
+      .where('nodes.id', '=', nodeId).where('nodes.user_id', '=', session.user_id)
+      .executeTakeFirst();
+    if (!node) throw new ConnectError('no access to this network', Code.PermissionDenied);
+    return { sessionId: hash.toString('hex'), networkId: node.network_id, expiresAt: timestampFromDate(session.expires_at) };
+  },
+
+  async getNetworkSnapshot({ networkId }) {
+    const network = UUID.test(networkId) && await db.selectFrom('networks').select(['id', 'name', 'cidr'])
+      .where('id', '=', networkId).executeTakeFirst();
+    if (!network) throw new ConnectError('no such network', Code.NotFound);
+    const nodes = await db.selectFrom('active_nodes').select(['id', 'name', 'user_email', 'public_key', 'ip'])
+      .where('network_id', '=', networkId).orderBy('ip').execute();
+    return {
+      snapshot: {
+        networkId: network.id, name: network.name, cidr: network.cidr,
+        nodes: nodes.map((n) => ({
+          id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,
+        })),
+      },
+    };
+  },
+
+  watchChanges: (_, context) => watch(feed, context.signal),
+});
+
+/** Serves AccessService to callers that know the shared secret. */
+export function accessMiddleware(db: Db, feed: ChangeFeed, secret: string) {
+  const expected = hashToken(`Bearer ${secret}`);
+  const rpc = expressConnectMiddleware({ routes: routes(db, feed) });
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.path.startsWith(`/${AccessService.typeName}/`)) return next();
+    if (!timingSafeEqual(hashToken(req.headers.authorization ?? ''), expected)) {
+      res.status(401).set('Sitka-Secret', 'rejected').json({ code: 'unauthenticated' });
+      return;
+    }
+    rpc(req, res, next);
+  };
+}

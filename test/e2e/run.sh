@@ -5,14 +5,15 @@ cd "$(dirname "$0")"
 dc() { docker compose "$@"; }
 finish() {
   code=$?
-  [ $code = 0 ] || dc logs --tail 20 alice bob carol api-public || true
+  [ $code = 0 ] || dc logs --tail 20 alice bob carol coordinator api-internal proxy || true
+  [ -z "${KEEP:-}" ] || exit $code # KEEP=1 leaves the containers for debugging
   dc down -t 2 >/dev/null 2>&1 || true
   exit $code
 }
 trap finish EXIT
-step() { echo "== $*"; }
+step() { echo "== [${SECONDS}s] $*"; }
 die() { echo "FAIL: $*" >&2; exit 1; }
-retry() { for _ in $(seq 20); do "$@" >/dev/null 2>&1 && return; sleep 1; done; die "timed out: $*"; }
+retry() { for _ in $(seq 40); do "$@" >/dev/null 2>&1 && return; sleep 1; done; die "timed out: $*"; }
 on() { local node=$1; shift; dc exec -T "$node" "$@"; }
 sitka() { local node=$1; shift; on "$node" /sitka/sitka "$@"; }
 
@@ -23,7 +24,7 @@ api() { curl -fsS -X "$1" "$ADMIN/v1$2" -H "authorization: Bearer ${TOKEN:-}" -H
 step "start"
 dc up -d 2>/dev/null
 retry curl -fsS "$ADMIN/healthz"
-retry on alice wget -qO- http://api-public:3000/healthz
+retry on alice wget -qO- http://sitka.test/healthz
 printf '%s\n' "$PASS" | dc run -T --rm --no-deps migrate node dist/src/cli.js create-admin root@example.com first >/dev/null 2>&1
 TOKEN=$(api POST /login "{\"email\":\"root@example.com\",\"password\":\"$PASS\"}" | jq -r .token)
 ORG1=$(api GET /me | jq -r '.organizations[0].id')
@@ -40,7 +41,7 @@ grant "$ORG1" "$NET1" alice@home.example >/dev/null
 grant "$ORG2" "$NET2" alice@work.example >/dev/null
 
 step "sign in and connect"
-login() { printf '%s\n' "$PASS" | sitka "$1" login http://api-public:3000 "$2"; }
+login() { printf '%s\n' "$PASS" | sitka "$1" login http://sitka.test "$2"; }
 login bob bob@example.com; login carol carol@example.com
 login alice alice@home.example; login alice alice@work.example
 sitka bob up office; sitka carol up office
@@ -60,41 +61,52 @@ done
 on alice httpd -h /etc
 on carol wget -qO- http://10.7.0.2/hostname | grep -qx alice || die "carol cannot open a connection to alice"
 
+step "bob is reached directly through NAT, carol through the relay"
+status=$(sitka alice status); echo "$status"
+grep -q 'bob@example.com *connected directly to 172.31.250' <<<"$status" || die "bob is not direct"
+grep -q 'carol@example.com *connected through relay' <<<"$status" || die "carol is not relayed"
+
 step "large transfers in parallel"
 for pair in bob:10.7.0.1 carol:100.64.0.1; do
   (
     want=$(on "${pair%:*}" sha256sum /www/big | cut -d' ' -f1)
     got=$(on alice sh -c "wget -qO- http://${pair#*:}/big | sha256sum" | cut -d' ' -f1)
+    echo "50 MB from ${pair%:*} done at ${SECONDS}s"
     [ "$want" = "$got" ] || die "data from ${pair%:*} is corrupted"
   ) & pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p"; done
 on alice ping -c2 -W1 -s 3000 100.64.0.1 >/dev/null || die "fragmented packets"
-sitka alice status
 
 step "restart keeps networks and addresses"
 dc restart -t 3 alice 2>/dev/null
-retry on alice ping -c1 -W1 100.64.0.1
-retry on alice ping -c1 -W1 10.7.0.1
+retry on alice ping -c1 -W1 100.64.0.1; echo "carol after ${SECONDS}s"
+retry on alice ping -c1 -W1 10.7.0.1; echo "bob after ${SECONDS}s"
 [ "$(on alice wget -qO- http://100.64.0.1/name)" = carol ] || die "addresses changed after a restart"
 
 step "server outage does not break tunnels"
-dc stop -t 1 api-public 2>/dev/null; sleep 7
+dc stop -t 1 api-public api-internal coordinator proxy 2>/dev/null; sleep 7
 on alice ping -c1 -W1 10.7.0.1 >/dev/null || die "tunnel stopped with the server"
-dc start api-public 2>/dev/null
-retry on alice wget -qO- http://api-public:3000/healthz
+dc start api-public api-internal coordinator proxy 2>/dev/null
+retry on alice wget -qO- http://sitka.test/healthz
+retry on alice ping -c1 -W1 100.64.0.1 # the relay is back
+echo "relay is back at ${SECONDS}s"
+synced() { ! sitka alice status | grep -q problem; }
+retry synced
 
 step "revoked access cuts one network only"
 api DELETE "/organizations/$ORG1/network-users/$NET1/$BOB" >/dev/null
 gone() { ! on alice ping -c1 -W1 10.7.0.1; }
-retry gone
+start=$(date +%s%N); retry gone; echo "cut after about $((($(date +%s%N) - start) / 1000000)) ms"
 no_iface() { ! on bob ip route | grep -q sitka0; }
 retry no_iface
 on alice ping -c1 -W1 100.64.0.1 >/dev/null || die "the other network was affected"
 
 step "down and logout"
+start=$SECONDS
 sitka alice down second/office
+[ $((SECONDS - start)) -lt 5 ] || die "disconnecting is slow"
 if on alice ip route | grep -q 100.64; then die "route is still there"; fi
-sitka alice logout http://api-public:3000 alice@work.example
+sitka alice logout http://sitka.test alice@work.example
 sitka alice accounts | grep -q work.example && die "account is still there"
-echo PASS
+echo "PASS in ${SECONDS}s"

@@ -1,23 +1,48 @@
-# alice має два акаунти й дві мережі з однаковим діапазоном; bob і carol по одній.
+# Кожен вузол за власним NAT. alice має два акаунти й дві мережі з однаковим
+# діапазоном; bob і carol по одній. У мережі carol заблоковано весь UDP.
 name: sitka-e2e
+x-api: &api
+  image: sitka-api:dev
+  networks: [wan]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
 x-node: &node
   image: busybox:1.37
   init: true
-  command: [/sitka/sitkad, -insecure-http]
+  command: [sh, -c, "ip route replace default via $$GATEWAY && exec /sitka/sitkad -insecure-http -debug"]
   cap_add: [NET_ADMIN]
   devices: [/dev/net/tun]
   volumes: ["../../bin:/sitka:ro"]
+  extra_hosts: ["sitka.test:172.31.250.10"]
+x-router: &router
+  build: .
+  image: sitka-e2e-router
+  init: true
+  cap_add: [NET_ADMIN]
+  sysctls: [net.ipv4.ip_forward=1]
+  # Як домашній роутер: NAT назовні, непрошені вхідні пакети відкидаються.
+  command:
+    - sh
+    - -c
+    - |
+      WAN=$$(ip -o route get 172.31.250.10 | sed 's/.* dev \([^ ]*\).*/\1/')
+      iptables -t nat -A POSTROUTING -o $$WAN -j MASQUERADE
+      iptables -A INPUT -i $$WAN -m conntrack --ctstate NEW -j DROP
+      iptables -A FORWARD -i $$WAN -m conntrack --ctstate NEW -j DROP
+      if [ -n "$$BLOCK_UDP" ]; then iptables -A FORWARD -p udp -j DROP; fi
+      exec sleep infinity
 services:
   db:
     image: postgres:18-alpine
     environment: {POSTGRES_USER: sitka, POSTGRES_PASSWORD: sitka}
+    networks: [wan]
     tmpfs: [/var/lib/postgresql]
     healthcheck:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, sitka]
       interval: 1s
       retries: 30
   migrate:
-    image: sitka-api:dev
+    <<: *api
     command: [node, dist/src/cli.js, migrate]
     environment:
       DATABASE_URL: postgres://sitka:sitka@db/sitka
@@ -26,17 +51,34 @@ services:
     depends_on:
       db: {condition: service_healthy}
   api-public:
-    image: sitka-api:dev
+    <<: *api
     environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka"}
-    depends_on:
-      migrate: {condition: service_completed_successfully}
   api-admin:
-    image: sitka-api:dev
+    <<: *api
     command: [node, dist/src/main-admin.js]
     environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka"}
     ports: ["127.0.0.1:18421:3000"]
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-  alice: {<<: *node, hostname: alice}
-  bob: {<<: *node, hostname: bob}
-  carol: {<<: *node, hostname: carol}
+  api-internal:
+    <<: *api
+    command: [node, dist/src/main-internal.js]
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", INTERNAL_SECRET: e2e}
+  coordinator:
+    image: sitka-coordinator:dev
+    environment: {INTERNAL_SECRET: e2e, RELAY_HOST: 172.31.250.11}
+    networks: {wan: {ipv4_address: 172.31.250.11}}
+  proxy:
+    image: caddy:2-alpine
+    environment: {SITKA_ADDRESS: ":80"}
+    volumes: ["../../deploy/compose/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    networks: {wan: {ipv4_address: 172.31.250.10}}
+  router-a: {<<: *router, networks: {wan: {}, lan-a: {ipv4_address: 172.31.251.2}}}
+  router-b: {<<: *router, networks: {wan: {}, lan-b: {ipv4_address: 172.31.252.2}}}
+  router-c: {<<: *router, networks: {wan: {}, lan-c: {ipv4_address: 172.31.253.2}}, environment: {BLOCK_UDP: "1"}}
+  alice: {<<: *node, hostname: alice, networks: [lan-a], environment: {GATEWAY: 172.31.251.2}, depends_on: [router-a]}
+  bob: {<<: *node, hostname: bob, networks: [lan-b], environment: {GATEWAY: 172.31.252.2}, depends_on: [router-b]}
+  carol: {<<: *node, hostname: carol, networks: [lan-c], environment: {GATEWAY: 172.31.253.2}, depends_on: [router-c]}
+networks:
+  wan: {ipam: {config: [{subnet: 172.31.250.0/24, ip_range: 172.31.250.128/25}]}}
+  lan-a: {ipam: {config: [{subnet: 172.31.251.0/24, ip_range: 172.31.251.128/25}]}}
+  lan-b: {ipam: {config: [{subnet: 172.31.252.0/24, ip_range: 172.31.252.128/25}]}}
+  lan-c: {ipam: {config: [{subnet: 172.31.253.0/24, ip_range: 172.31.253.128/25}]}}

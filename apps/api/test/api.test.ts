@@ -2,12 +2,16 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { Code, ConnectError, createClient, type Client } from '@connectrpc/connect';
+import { createConnectTransport } from '@connectrpc/connect-node';
 import type { INestApplication } from '@nestjs/common';
 import { sql } from 'kysely';
 import { adminControllers } from '../src/admin.js';
 import { createAdmin } from '../src/create-admin.js';
 import { connect, requireEnv, type Db } from '../src/db.js';
+import { AccessService, type WatchChangesResponse } from '../src/gen/sitka/v1/coordinator_pb.js';
 import { createApp } from '../src/http.js';
+import { accessMiddleware, ChangeFeed } from '../src/internal.js';
 import { freeIp, parseCidr } from '../src/ip.js';
 import { migrate } from '../src/migrate.js';
 import { publicControllers } from '../src/public.js';
@@ -18,7 +22,9 @@ const as = (user: string) => Object.assign(new URL(ownerUrl), { username: user, 
 
 let owner: Db, publicDb: Db, adminDb: Db;
 let apps: INestApplication[];
-let pub: string, adm: string;
+let pub: string, adm: string, int: string;
+let feed: ChangeFeed;
+let access: Client<typeof AccessService>;
 
 const key = () => randomBytes(32).toString('base64');
 
@@ -33,6 +39,29 @@ async function call(url: string, token: string, method: string, path: string, bo
 }
 const login = async (url: string, email: string) => (await call(url, '', 'POST', '/v1/login', { email, password })).token as string;
 
+const accessWith = (secret: string) => createClient(AccessService, createConnectTransport({
+  baseUrl: int, httpVersion: '1.1',
+  interceptors: [(next) => (req) => { req.header.set('authorization', `Bearer ${secret}`); return next(req); }],
+}));
+const names = async (networkId: string) => (await access.getNetworkSnapshot({ networkId })).snapshot!.nodes.map((n) => n.name);
+const denied = (call: Promise<unknown>, code: Code) => assert.rejects(call, (e) => e instanceof ConnectError && e.code === code);
+
+async function watchChanges() {
+  const abort = new AbortController();
+  const stream = access.watchChanges({}, { signal: abort.signal })[Symbol.asyncIterator]();
+  const until = async (match: (c: WatchChangesResponse) => boolean) => {
+    const timer = setTimeout(() => abort.abort(new Error('no such change')), 5000);
+    for (;;) {
+      const { value, done } = await stream.next();
+      assert.ok(!done, 'the stream ended');
+      if (match(value)) break;
+    }
+    clearTimeout(timer);
+  };
+  await until((c) => c.all);
+  return { until, stop: async () => { abort.abort(); await stream.next().catch(() => {}); } };
+}
+
 before(async () => {
   const roles = { sitka_public: 'sitka_public', sitka_admin: 'sitka_admin' };
   await migrate(ownerUrl, roles);
@@ -40,11 +69,15 @@ before(async () => {
   [owner, publicDb, adminDb] = [connect(ownerUrl), connect(as('sitka_public')), connect(as('sitka_admin'))];
   await sql`TRUNCATE users, organizations, audit_log CASCADE`.execute(owner);
   await createAdmin(owner, 'root@example.com', password, 'acme');
-  apps = [await createApp(publicDb, publicControllers), await createApp(adminDb, adminControllers)];
+  apps = [await createApp(publicDb, publicControllers), await createApp(adminDb, adminControllers), await createApp(publicDb, [])];
+  feed = new ChangeFeed(as('sitka_public'));
+  apps[2]!.use(accessMiddleware(publicDb, feed, 'secret'));
   for (const app of apps) await app.listen(0, '127.0.0.1');
-  [pub, adm] = (await Promise.all(apps.map((app) => app.getUrl()))) as [string, string];
+  [pub, adm, int] = (await Promise.all(apps.map((app) => app.getUrl()))) as [string, string, string];
+  access = accessWith('secret');
 });
 after(async () => {
+  await feed?.stop();
   for (const app of apps ?? []) await app.close();
   for (const db of [owner, publicDb, adminDb]) await db?.destroy();
 });
@@ -56,7 +89,7 @@ test('group access is granted and revoked', async () => {
   const group = (await call(adm, root, 'POST', `${org}/groups`, { name: 'dev' })).id;
   const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'office', cidr: '10.7.0.9/24' })).id;
   const token = await login(pub, 'bob@example.com');
-  const [join, netmap] = [`/v1/networks/${net}/join`, `/v1/networks/${net}/netmap`];
+  const join = `/v1/networks/${net}/join`;
 
   await call(pub, token, 'POST', join, { name: 'laptop', public_key: key() }, 404);
   await call(adm, root, 'PUT', `${org}/group-members/${group}/${bob}`);
@@ -67,30 +100,39 @@ test('group access is granted and revoked', async () => {
   const again = await call(pub, token, 'POST', join, { name: 'renamed', public_key: k });
   assert.equal(first.ip, '10.7.0.1');
   assert.equal(again.id, first.id);
-  const endpoints = `/v1/nodes/${first.id}/endpoints`;
-  await call(pub, token, 'PUT', endpoints, { endpoints: ['192.0.2.1:51820', '[2001:db8::1]:51820'] });
-  for (const bad of ['example.com:1', '192.0.2.1', '192.0.2.1:70000', '[192.0.2.1]:1', '2001:db8::1:1', '1.1.1.1:1\nx']) {
-    await call(pub, token, 'PUT', endpoints, { endpoints: [bad] }, 400);
-  }
-  const nodes = (await call(pub, token, 'GET', netmap)).nodes;
-  assert.deepEqual(nodes.map((n: any) => [n.name, n.endpoints.length]), [['renamed', 2]]);
+  assert.deepEqual(await names(net), ['renamed']);
+  const { sessionId, networkId } = await access.authenticate({ token, nodeId: first.id });
+  assert.equal(networkId, net);
   assert.equal((await call(pub, token, 'GET', '/v1/networks'))[0].organization, 'acme');
 
   // Organization owners get no implicit network access.
   const rootClient = await login(pub, 'root@example.com');
-  await call(pub, rootClient, 'GET', netmap, undefined, 404);
+  await call(pub, rootClient, 'POST', join, { name: 'x', public_key: key() }, 404);
   const rootId = (await call(adm, root, 'GET', '/v1/me')).id;
   await call(adm, root, 'PUT', `${org}/network-users/${net}/${rootId}`);
-  await call(pub, rootClient, 'PUT', endpoints, { endpoints: [] }, 404);
   await call(pub, rootClient, 'POST', join, { name: 'stolen', public_key: k }, 409);
 
-  await call(adm, root, 'DELETE', `${org}/group-members/${group}/${bob}`);
-  await call(pub, token, 'GET', netmap, undefined, 404);
-  await call(pub, token, 'PUT', endpoints, { endpoints: [] }, 404);
-  assert.deepEqual((await call(pub, rootClient, 'GET', netmap)).nodes, []);
+  await denied(access.authenticate({ token: rootClient, nodeId: first.id }), Code.PermissionDenied); // someone else's node
 
+  const changes = await watchChanges();
+  await call(adm, root, 'DELETE', `${org}/group-members/${group}/${bob}`);
+  await changes.until((c) => c.networkIds.includes(net));
+  await denied(access.authenticate({ token, nodeId: first.id }), Code.PermissionDenied);
+  assert.deepEqual(await names(net), []);
+
+  await call(adm, root, 'PUT', `${org}/group-members/${group}/${bob}`);
+  await changes.until((c) => c.networkIds.includes(net));
+  assert.deepEqual(await names(net), ['renamed']);
   await call(adm, root, 'PUT', `/v1/platform/users/${bob}/disabled`);
+  await changes.until((c) => c.networkIds.includes(net));
+  assert.deepEqual(await names(net), []);
   await call(pub, token, 'GET', '/v1/me', undefined, 401);
+  await denied(access.authenticate({ token, nodeId: first.id }), Code.Unauthenticated);
+
+  await call(adm, root, 'DELETE', `/v1/platform/users/${bob}/disabled`);
+  await call(pub, token, 'POST', '/v1/logout');
+  await changes.until((c) => c.closedSessionIds.includes(sessionId));
+  await changes.stop();
   const actions = (await call(adm, root, 'GET', `${org}/audit`)).map((e: any) => e.action);
   assert.ok(actions.includes('group-members.remove'));
 });
@@ -122,6 +164,12 @@ test('public and admin surfaces are separate', async () => {
     sql`SELECT 1 FROM admin_sessions`, sql`DELETE FROM networks`, sql`INSERT INTO organizations (name) VALUES ('x')`,
     sql`UPDATE users SET is_platform_admin = true`, sql`INSERT INTO network_users SELECT * FROM network_users`,
   ]) await assert.rejects(statement.execute(publicDb), /permission denied/);
+});
+
+test('the internal API requires its secret and valid ids', async () => {
+  await denied(accessWith('wrong').getNetworkSnapshot({ networkId: 'x' }), Code.Unauthenticated);
+  await denied(access.getNetworkSnapshot({ networkId: 'x' }), Code.NotFound);
+  await denied(access.authenticate({ token: 'x', nodeId: 'x' }), Code.Unauthenticated);
 });
 
 test('sign-in and sign-out', async () => {

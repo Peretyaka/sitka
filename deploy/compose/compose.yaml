@@ -41,7 +41,39 @@ services:
     command: [node, dist/src/main-public.js]
     environment:
       DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://sitka_public:${PUBLIC_DB_PASSWORD:-}@db/sitka}
-    ports: ["127.0.0.1:${PUBLIC_PORT:-8420}:3000"]
+
+  # Внутрішній API для coordinator. Назовні не публікується.
+  api-internal:
+    <<: *api
+    command: [node, dist/src/main-internal.js]
+    environment:
+      DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://sitka_public:${PUBLIC_DB_PASSWORD:-}@db/sitka}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+
+  coordinator:
+    image: ${SITKA_COORDINATOR_IMAGE:-sitka-coordinator:dev}
+    build:
+      context: ../..
+      dockerfile: core/Dockerfile
+    restart: unless-stopped
+    environment:
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+      RELAY_HOST: ${RELAY_HOST:-}
+    ports:
+      - "${RELAY_BIND:-127.0.0.1:3478}:3478/udp"
+      - "${RELAY_BIND:-127.0.0.1:3478}:3478/tcp"
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITKA_ADDRESS: ${SITKA_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:8420}:80"
+      - "${HTTPS_BIND:-127.0.0.1:8443}:443"
 
   # Адмінський контур. Не публікуйте цей порт в інтернет.
   api-admin:
@@ -53,3 +85,4 @@ services:
 
 volumes:
   db:
+  caddy:

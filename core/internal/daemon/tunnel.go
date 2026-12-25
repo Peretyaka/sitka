@@ -3,34 +3,38 @@ package daemon
 import (
 	"bufio"
 	"context"
-	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"slices"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"golang.zx2c4.com/wireguard/conn"
+	"github.com/pion/stun/v4"
 	"golang.zx2c4.com/wireguard/device"
 
+	pb "sitka/gen/sitka/v1"
 	"sitka/internal/client"
 	"sitka/internal/mux"
+	"sitka/internal/p2p"
 )
 
 const (
-	syncInterval = 5 * time.Second
+	keepaliveInterval = 20 * time.Second
+	maxBackoff        = 30 * time.Second
 	// WireGuard renews sessions every two minutes while keepalives flow.
 	handshakeTTL = 3 * time.Minute
-	maxEndpoints = 16 // server limit
+	sendQueue    = 256
 )
 
 type peer struct {
-	node client.Node
-	next int // endpoint to try next
+	node *pb.Node
+	ip   netip.Addr
+	conn *p2p.Peer
 }
 
 // tunnel runs one network until its context is cancelled.
@@ -39,245 +43,312 @@ type tunnel struct {
 	link    *link
 	account client.Account
 	cancel  context.CancelFunc
-	first   chan error    // result of the first connection attempt
+	first   chan error    // first success or refusal
 	stopped chan struct{} // closed when run returns
+	out     chan *pb.ConnectRequest
 
 	// Used only by the run goroutine.
-	node      client.Node
-	published []string
+	private []byte
+	node    client.Node
 
-	mu    sync.Mutex // guards the fields below, which status reads
+	mu    sync.Mutex // guards the fields below
+	relay *pb.Relay
 	port  *mux.Port
+	bind  *p2p.Bind
 	dev   *device.Device
 	real  netip.Prefix
 	local netip.Prefix
-	peers map[string]*peer // by public key
+	peers map[string]*peer // by public key, hex
 	err   error
 }
 
 func (t *tunnel) run(ctx context.Context) {
 	defer close(t.stopped)
 	defer t.disconnect()
-	tick := time.NewTicker(syncInterval)
-	defer tick.Stop()
-	for first := true; ; first = false {
-		var err error
-		if t.dev == nil {
-			err = t.connect(ctx)
-		}
-		if err == nil {
-			err = t.sync(ctx)
-		}
-		if client.Denied(err) {
-			t.disconnect() // access is gone: stop carrying traffic at once
-		}
+	backoff := time.Second
+	for {
+		healthy, err := t.follow(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		t.mu.Lock()
-		if err != nil && (t.err == nil || t.err.Error() != err.Error()) {
-			slog.Warn("network problem", "network", t.link.Label, "err", err)
+		if healthy {
+			backoff = time.Second
 		}
-		t.err = err
-		t.mu.Unlock()
-		if first {
-			t.first <- err
+		if client.Denied(err) {
+			t.disconnect() // access is gone: stop carrying traffic at once
+			backoff = maxBackoff
 		}
+		t.setError(err)
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(backoff):
+			backoff = min(backoff*2, maxBackoff)
 		}
 	}
 }
 
-func (t *tunnel) connect(ctx context.Context) error {
-	private, public, err := decodeKey(t.link.PrivateKey)
-	if err != nil {
-		return err
-	}
-	node, err := t.account.Join(ctx, t.link.NetworkID, t.d.hostname, public)
-	if err != nil {
-		return err
-	}
-	m, err := t.account.Netmap(ctx, t.link.NetworkID)
-	if err != nil {
-		return err
-	}
-	port, local, err := t.d.attach(t.link, node.IP, m.Network.CIDR)
-	if err != nil {
-		return err
-	}
-	dev := device.NewDevice(port, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, t.link.Label+": "))
-	if err := dev.IpcSet("private_key=" + hex.EncodeToString(private) + "\n"); err != nil {
-		dev.Close()
-		return err
-	}
-	if err := dev.Up(); err != nil {
-		dev.Close()
-		return err
-	}
-	if err := t.d.iface.add(port.Self(), local); err != nil {
-		dev.Close()
-		return err
-	}
-	t.node, t.published = node, nil
+// setError records the state of the connection to the server.
+func (t *tunnel) setError(err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.port, t.dev, t.real, t.local, t.peers = port, dev, m.Network.CIDR, local, map[string]*peer{}
+	if err != nil && (t.err == nil || t.err.Error() != err.Error()) {
+		slog.Warn("network problem", "network", t.link.Label, "err", err)
+	}
+	t.err = err
+	if err != nil && !client.Denied(err) {
+		return // temporary: keep trying
+	}
+	select {
+	case t.first <- err:
+	default: // already reported
+	}
+}
+
+// follow applies updates from the coordinator until the stream breaks. Existing
+// connections between peers do not depend on it.
+func (t *tunnel) follow(ctx context.Context) (healthy bool, err error) {
+	private, public, err := decodeKey(t.link.PrivateKey)
+	if err != nil {
+		return false, err
+	}
+	if t.node, err = t.account.Join(ctx, t.link.NetworkID, t.d.hostname, public); err != nil {
+		return false, err
+	}
+	t.private = private
+
+	ctx, cancel := context.WithCancel(ctx)
+	stream := t.account.Coordinate(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	err = stream.Send(&pb.ConnectRequest{Message: &pb.ConnectRequest_Hello{Hello: &pb.Hello{Token: t.account.Token, NodeId: t.node.ID}}})
+	if err == nil {
+		wg.Go(func() {
+			// HTTP/2 does not notice a cancelled context while the request is open.
+			defer stream.CloseRequest()
+			tick := time.NewTicker(keepaliveInterval)
+			defer tick.Stop()
+			for {
+				m := &pb.ConnectRequest{Message: &pb.ConnectRequest_Keepalive{Keepalive: &pb.Keepalive{}}}
+				select {
+				case <-ctx.Done():
+					return
+				case m = <-t.out:
+				case <-tick.C:
+				}
+				if stream.Send(m) != nil {
+					return // Receive reports the reason
+				}
+			}
+		})
+	}
+	for {
+		m, err := stream.Receive()
+		if err != nil {
+			return healthy, err
+		}
+		switch m := m.Message.(type) {
+		case *pb.ConnectResponse_Relay:
+			t.mu.Lock()
+			t.relay = m.Relay
+			t.mu.Unlock()
+		case *pb.ConnectResponse_Snapshot:
+			if err := t.apply(m.Snapshot); err != nil {
+				return healthy, err
+			}
+			healthy = true
+			t.setError(nil)
+		case *pb.ConnectResponse_Signal:
+			t.mu.Lock()
+			for _, p := range t.peers {
+				if p.node.Id == m.Signal.NodeId {
+					p.conn.Receive(m.Signal.Payload)
+				}
+			}
+			t.mu.Unlock()
+		}
+	}
+}
+
+// signal queues a message for a peer. Peers retry, so losing one is harmless.
+func (t *tunnel) signal(nodeID string, payload []byte) {
+	select {
+	case t.out <- &pb.ConnectRequest{Message: &pb.ConnectRequest_Signal{Signal: &pb.Signal{NodeId: nodeID, Payload: payload}}}:
+	default:
+	}
+}
+
+func (t *tunnel) connect(cidr netip.Prefix) error {
+	port, local, err := t.d.attach(t.link, t.node.IP, cidr)
+	if err != nil {
+		return err
+	}
+	bind := p2p.NewBind()
+	dev := device.NewDevice(port, bind, device.NewLogger(device.LogLevelError, t.link.Label+": "))
+	err = dev.IpcSet("private_key=" + hex.EncodeToString(t.private) + "\n")
+	if err == nil {
+		err = dev.Up()
+	}
+	if err == nil {
+		err = t.d.iface.add(port.Self(), local)
+	}
+	if err != nil {
+		dev.Close()
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.port, t.bind, t.dev, t.real, t.local, t.peers = port, bind, dev, cidr, local, map[string]*peer{}
 	slog.Info("network up", "network", t.link.Label, "ip", port.Self(), "prefix", local)
 	return nil
 }
 
 func (t *tunnel) disconnect() {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.dev == nil {
+	port, bind, dev, local := t.port, t.bind, t.dev, t.local
+	t.port, t.bind, t.dev, t.peers = nil, nil, nil, nil
+	t.mu.Unlock()
+	if dev == nil {
 		return
 	}
-	if err := t.d.iface.remove(t.port.Self(), t.local); err != nil {
+	if err := t.d.iface.remove(port.Self(), local); err != nil {
 		slog.Warn("cleanup", "network", t.link.Label, "err", err)
 	}
-	t.dev.Close() // also closes the port
-	t.dev, t.port, t.peers = nil, nil, nil
+	dev.Close() // also closes the port
+	bind.RemoveAll()
 	slog.Info("network down", "network", t.link.Label)
 }
 
-// sync applies the current list of nodes. If the server cannot be reached, the
-// last known configuration stays in place.
-func (t *tunnel) sync(ctx context.Context) error {
-	stats, listenPort, err := t.stats()
+// apply makes the set of peers match a snapshot.
+func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
+	cidr, err := netip.ParsePrefix(s.Cidr)
 	if err != nil {
-		return err
+		return fmt.Errorf("server sent an invalid network: %w", err)
 	}
-	if err := t.publish(ctx, listenPort); err != nil {
-		return err
+	if t.dev != nil && t.real != cidr {
+		t.disconnect()
 	}
-	m, err := t.account.Netmap(ctx, t.link.NetworkID)
-	if err != nil {
-		return err
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	conf, peers, err := reconcile(t.peers, m.Nodes, t.node.PublicKey, stats, time.Now())
-	if err != nil {
-		return err
-	}
-	if conf != "" {
-		if err := t.dev.IpcSet(conf); err != nil {
+	if t.dev == nil {
+		if err := t.connect(cidr); err != nil {
 			return err
 		}
 	}
-	t.peers = peers
-	return nil
-}
-
-func (t *tunnel) publish(ctx context.Context, port int) error {
-	addrs, err := t.d.iface.addresses()
-	if err != nil {
-		return err
-	}
-	endpoints := []string{}
-	for _, a := range addrs {
-		if len(endpoints) < maxEndpoints {
-			endpoints = append(endpoints, netip.AddrPortFrom(a, uint16(port)).String())
-		}
-	}
-	if t.published != nil && slices.Equal(endpoints, t.published) {
-		return nil
-	}
-	if err := t.account.SetEndpoints(ctx, t.node.ID, endpoints); err != nil {
-		return err
-	}
-	t.published = endpoints
-	return nil
-}
-
-// reconcile returns the WireGuard changes that turn the old peers into nodes.
-func reconcile(old map[string]*peer, nodes []client.Node, self string, stats map[string]peerStats, now time.Time) (string, map[string]*peer, error) {
-	var conf strings.Builder
-	peers := map[string]*peer{}
-	for _, n := range nodes {
-		if n.PublicKey == self {
+	seen := map[string]bool{}
+	for _, n := range s.Nodes {
+		if n.Id == t.node.ID {
 			continue
 		}
-		key, err := base64.StdEncoding.DecodeString(n.PublicKey)
-		if err != nil || len(key) != 32 || !n.IP.Is4() {
-			return "", nil, fmt.Errorf("server sent an invalid node %q", n.Name)
+		ip, err := netip.ParseAddr(n.Ip)
+		if err != nil || !cidr.Contains(ip) || len(n.PublicKey) != 32 {
+			return fmt.Errorf("server sent an invalid node %q", n.Name)
 		}
-		p := &peer{node: n}
-		prev, known := old[n.PublicKey]
-		if known {
-			p.next = prev.next
-			if !slices.Equal(prev.node.Endpoints, n.Endpoints) {
-				p.next = 0
-			}
+		key := hex.EncodeToString(n.PublicKey)
+		seen[key] = true
+		t.mu.Lock()
+		p := t.peers[key]
+		t.mu.Unlock()
+		if p == nil {
+			p = &peer{conn: t.bind.Add(key, t.peerConfig(n.Id))}
 		}
-		peers[n.PublicKey] = p
-
-		var changes strings.Builder
-		if !known || prev.node.IP != n.IP {
-			fmt.Fprintf(&changes, "replace_allowed_ips=true\nallowed_ip=%s/32\npersistent_keepalive_interval=25\n", n.IP)
-		}
-		// Without a live session, walk through the published endpoints.
-		if len(n.Endpoints) > 0 && now.Sub(stats[n.PublicKey].Handshake) > handshakeTTL {
-			ep, err := netip.ParseAddrPort(n.Endpoints[p.next%len(n.Endpoints)])
+		if p.ip != ip {
+			err := t.dev.IpcSet(fmt.Sprintf("public_key=%s\nendpoint=%s\npersistent_keepalive_interval=25\nreplace_allowed_ips=true\nallowed_ip=%s/32\n", key, key, ip))
 			if err != nil {
-				return "", nil, fmt.Errorf("server sent an invalid endpoint for %q", n.Name)
+				return err
 			}
-			p.next++
-			fmt.Fprintf(&changes, "endpoint=%s\n", ep)
 		}
-		if changes.Len() > 0 {
-			fmt.Fprintf(&conf, "public_key=%x\n%s", key, changes.String())
+		t.mu.Lock()
+		p.node, p.ip = n, ip
+		t.peers[key] = p
+		t.mu.Unlock()
+		p.conn.SetOnline(n.Online)
+	}
+	t.mu.Lock()
+	var gone []string
+	for key := range t.peers {
+		if !seen[key] {
+			gone = append(gone, key)
+			delete(t.peers, key)
 		}
 	}
-	for k := range old {
-		if peers[k] == nil {
-			key, _ := base64.StdEncoding.DecodeString(k) // validated when added
-			fmt.Fprintf(&conf, "public_key=%x\nremove=true\n", key)
+	t.mu.Unlock()
+	for _, key := range gone {
+		if err := t.dev.IpcSet("public_key=" + key + "\nremove=true\n"); err != nil {
+			return err
+		}
+		t.bind.Remove(key)
+	}
+	return nil
+}
+
+func (t *tunnel) peerConfig(nodeID string) p2p.Config {
+	return p2p.Config{
+		Self:      publicHex(t.node.PublicKey),
+		Servers:   t.servers,
+		Interface: t.d.iface.name(),
+		Avoid:     t.d.inVPN,
+		Send:      func(_ string, payload []byte) { t.signal(nodeID, payload) },
+	}
+}
+
+func (t *tunnel) servers() []*stun.URI {
+	t.mu.Lock()
+	r := t.relay
+	t.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	host := r.Host
+	if host == "" {
+		if u, err := url.Parse(t.account.Server); err == nil {
+			host = u.Hostname()
 		}
 	}
-	return conf.String(), peers, nil
+	turn := func(proto stun.ProtoType) *stun.URI {
+		return &stun.URI{Scheme: stun.SchemeTypeTURN, Host: host, Port: int(r.Port), Username: r.Username, Password: r.Password, Proto: proto}
+	}
+	return []*stun.URI{
+		{Scheme: stun.SchemeTypeSTUN, Host: host, Port: int(r.Port), Proto: stun.ProtoTypeUDP},
+		turn(stun.ProtoTypeUDP), turn(stun.ProtoTypeTCP),
+	}
 }
 
 type peerStats struct {
 	Handshake time.Time
-	Endpoint  string
 	Rx, Tx    int64
 }
 
 // stats reads live counters from WireGuard, keyed by public key.
-func (t *tunnel) stats() (map[string]peerStats, int, error) {
+func (t *tunnel) stats() (map[string]peerStats, error) {
+	if t.dev == nil {
+		return nil, errors.New("not connected")
+	}
 	text, err := t.dev.IpcGet()
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	out, listenPort, key := map[string]peerStats{}, 0, ""
+	out, key := map[string]peerStats{}, ""
 	for sc := bufio.NewScanner(strings.NewReader(text)); sc.Scan(); {
 		k, v, _ := strings.Cut(sc.Text(), "=")
+		if k == "public_key" {
+			key = v
+		}
+		if key == "" {
+			continue
+		}
 		s := out[key]
+		n, _ := strconv.ParseInt(v, 10, 64)
 		switch k {
-		case "listen_port":
-			listenPort, _ = strconv.Atoi(v)
-		case "public_key":
-			b, _ := hex.DecodeString(v)
-			key = base64.StdEncoding.EncodeToString(b)
-			s = peerStats{}
-		case "endpoint":
-			s.Endpoint = v
 		case "last_handshake_time_sec":
-			if sec, _ := strconv.ParseInt(v, 10, 64); sec > 0 {
-				s.Handshake = time.Unix(sec, 0)
+			if n > 0 {
+				s.Handshake = time.Unix(n, 0)
 			}
 		case "rx_bytes":
-			s.Rx, _ = strconv.ParseInt(v, 10, 64)
+			s.Rx = n
 		case "tx_bytes":
-			s.Tx, _ = strconv.ParseInt(v, 10, 64)
+			s.Tx = n
 		}
-		if key != "" {
-			out[key] = s
-		}
+		out[key] = s
 	}
-	return out, listenPort, nil
+	return out, nil
 }

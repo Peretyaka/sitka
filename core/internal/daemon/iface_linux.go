@@ -53,6 +53,7 @@ func (i *linuxIface) route(self netip.Addr, p netip.Prefix) *netlink.Route {
 }
 
 func (i *linuxIface) device() tun.Device { return i.dev }
+func (i *linuxIface) name() string       { return i.link.Attrs().Name }
 
 func (i *linuxIface) add(self netip.Addr, p netip.Prefix) error {
 	if err := netlink.AddrReplace(i.link, i.addr(self)); err != nil {
@@ -79,29 +80,6 @@ func (i *linuxIface) occupied() ([]netip.Prefix, error) {
 		// Very wide routes are default routes in disguise, not networks.
 		if p, ok := prefix(r.Dst); ok && r.LinkIndex != i.link.Attrs().Index && p.Bits() >= 8 {
 			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-func (i *linuxIface) addresses() ([]netip.Addr, error) {
-	links, err := netlink.LinkList()
-	if err != nil {
-		return nil, err
-	}
-	var out []netip.Addr
-	for _, l := range links {
-		if l.Attrs().Index == i.link.Attrs().Index || l.Attrs().Flags&net.FlagUp == 0 {
-			continue
-		}
-		addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range addrs {
-			if p, ok := prefix(a.IPNet); ok && p.Addr().IsGlobalUnicast() {
-				out = append(out, p.Addr())
-			}
 		}
 	}
 	return out, nil

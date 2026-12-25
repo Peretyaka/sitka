@@ -4,7 +4,7 @@ import {
   type ArgumentsHost, type DynamicModule, type ExceptionFilter, type PipeTransform, type Type,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import type { Request, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { sql } from 'kysely';
 import type { ZodType } from 'zod';
 import { connect, DB, requireEnv, type Db } from './db.js';
@@ -62,9 +62,11 @@ export async function createApp(db: Db, controllers: Type[]) {
   return app;
 }
 
-export async function serve(name: string, controllers: Type[]) {
+/** Runs an API process. `middleware` may add handlers that are not Nest controllers. */
+export async function serve(name: string, controllers: Type[], middleware?: (db: Db) => RequestHandler) {
   const db = connect(requireEnv('DATABASE_URL'));
   const app = await createApp(db, controllers);
+  if (middleware) app.use(middleware(db));
   app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);

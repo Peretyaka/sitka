@@ -110,9 +110,14 @@ func run(ctx context.Context, args []string) error {
 				fmt.Fprintf(tw, "  problem: %s\n", s.Error)
 			}
 			for _, p := range s.Peers {
-				state := "waiting"
-				if p.Connected {
-					state = "connected " + p.Endpoint
+				state := "offline"
+				switch {
+				case p.Connected && p.Path == "relay":
+					state = "connected through relay"
+				case p.Connected:
+					state = "connected directly to " + p.Path
+				case p.Online:
+					state = "connecting"
 				}
 				fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", p.IP, p.Name, p.User, state)
 			}

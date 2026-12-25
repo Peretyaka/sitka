@@ -23,7 +23,7 @@ export const credentials = z.object({ email, password: z.string().max(200) });
 export const hashPassword = (password: string) => hash(password); // argon2id
 const dummyHash = hashPassword(randomBytes(16).toString('hex'));
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest();
+export const hashToken = (token: string) => createHash('sha256').update(token).digest();
 const bearer = (req: Request) => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
 
 /** Checks a password. Unknown emails take the same time as wrong passwords. */

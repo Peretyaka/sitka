@@ -22,14 +22,13 @@ export interface Database {
   nodes: {
     id: Generated<string>; organization_id: string; network_id: string; user_id: string | null;
     enrollment_key_id: string | null; name: string; public_key: string; ip: string;
-    endpoints: Generated<string[]>;
   };
   audit_log: {
     id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string;
     action: string; details: ColumnType<unknown, string>;
   };
   network_access: { network_id: string; user_id: string };
-  active_nodes: { id: string; network_id: string; name: string; user_email: string | null; public_key: string; ip: string; endpoints: string[] };
+  active_nodes: { id: string; network_id: string; name: string; user_email: string | null; public_key: string; ip: string };
 }
 
 export type Db = Kysely<Database>;

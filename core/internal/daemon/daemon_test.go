@@ -4,9 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"sitka/internal/client"
 )
@@ -32,30 +30,6 @@ func TestChooseLocal(t *testing.T) {
 		if (err != nil) != (c.want == "") || err == nil && got.String() != c.want {
 			t.Errorf("%s: got %v, %v", c.name, got, err)
 		}
-	}
-}
-
-func TestReconcile(t *testing.T) {
-	now := time.Now()
-	a := client.Node{Name: "a", PublicKey: strings.Repeat("A", 43) + "=", IP: netip.MustParseAddr("10.7.0.2"), Endpoints: []string{"192.0.2.1:1", "192.0.2.2:2"}}
-	self := client.Node{Name: "self", PublicKey: "self"}
-	step := func(old map[string]*peer, nodes []client.Node, stats map[string]peerStats, want, not string) map[string]*peer {
-		t.Helper()
-		conf, peers, err := reconcile(old, nodes, "self", stats, now)
-		if err != nil || !strings.Contains(conf, want) || not != "" && strings.Contains(conf, not) {
-			t.Fatalf("got %q, %v; want %q without %q", conf, err, want, not)
-		}
-		return peers
-	}
-	both := []client.Node{self, a}
-	peers := step(nil, both, nil, "allowed_ip=10.7.0.2/32", "192.0.2.2")
-	peers = step(peers, both, nil, "endpoint=192.0.2.2:2", "allowed_ip")
-	live := map[string]peerStats{a.PublicKey: {Handshake: now}}
-	if conf, _, _ := reconcile(peers, both, "self", live, now); conf != "" {
-		t.Fatalf("a live peer was changed: %q", conf)
-	}
-	if peers = step(peers, []client.Node{self}, live, "remove=true", ""); len(peers) != 0 {
-		t.Fatal("the peer is still tracked")
 	}
 }
 

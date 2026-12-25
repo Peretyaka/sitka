@@ -68,7 +68,7 @@ func TestOnlyServerRefusalsAreDenials(t *testing.T) {
 			w.WriteHeader(c.code)
 			w.Write([]byte(c.body))
 		})
-		if _, err := a.Netmap(t.Context(), "x"); err == nil || Denied(err) != c.denied {
+		if _, err := a.Networks(t.Context()); err == nil || Denied(err) != c.denied {
 			t.Errorf("%d %s: %v", c.code, c.body, err)
 		}
 	}

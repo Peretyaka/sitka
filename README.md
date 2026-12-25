@@ -3,19 +3,22 @@
 Self-hosted керування мережами WireGuard з кількома акаунтами й мережами одночасно.
 Рішення та план: [docs/architecture.md](docs/architecture.md).
 
-> Ранній етап: тунелі працюють на Linux, якщо пристрої бачать один одного без NAT.
+> Ранній етап: клієнт є лише для Linux, адмінки та SSO ще немає.
 
 ## Запуск сервера
 
 ```sh
 cd deploy/compose
-cp .env.example .env            # заповніть паролі
+cp .env.example .env            # заповніть паролі та INTERNAL_SECRET
 docker compose up -d --build
 printf '%s\n' 'ПАРОЛЬ' | docker compose run --rm -T --no-deps migrate \
   node dist/src/cli.js create-admin you@example.com
 ```
 
-Публічний API: `localhost:8420`, адмінський: `localhost:8421`.
+Публічна адреса: `localhost:8420`, адмінський API: `localhost:8421`.
+
+Для справжнього домену задайте `SITKA_ADDRESS` і адреси портів у `.env`. Назовні потрібні
+80/tcp, 443/tcp і 3478/udp+tcp (STUN та relay). Порт адмінського API не відкривайте.
 
 ## Клієнт для Linux
 
@@ -38,5 +41,6 @@ sudo bin/sitka status
 ```sh
 pnpm install
 make -j2 test
-make e2e        # справжні тунелі між контейнерами
+make proto      # після змін у proto/
+make e2e        # справжні тунелі між контейнерами за NAT
 ```

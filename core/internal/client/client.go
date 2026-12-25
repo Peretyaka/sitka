@@ -14,6 +14,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"connectrpc.com/connect"
+
+	pb "sitka/gen/sitka/v1"
+	"sitka/gen/sitka/v1/sitkav1connect"
 )
 
 // Account is one user on one server. A client may hold many of them at once.
@@ -33,15 +38,8 @@ type Network struct {
 type Node struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
-	UserEmail string     `json:"user_email"`
 	PublicKey string     `json:"public_key"`
 	IP        netip.Addr `json:"ip"`
-	Endpoints []string   `json:"endpoints"`
-}
-
-type Netmap struct {
-	Network Network `json:"network"`
-	Nodes   []Node  `json:"nodes"`
 }
 
 // StatusError is a refusal by the server, as opposed to a connection problem.
@@ -54,12 +52,31 @@ func (e *StatusError) Error() string { return e.Message }
 
 // Denied reports whether the server says the caller has no access.
 func Denied(err error) bool {
+	if ce := new(connect.Error); errors.As(err, &ce) && connect.IsWireError(err) {
+		return ce.Code() == connect.CodeUnauthenticated || ce.Code() == connect.CodePermissionDenied
+	}
 	var se *StatusError
 	return errors.As(err, &se) &&
 		(se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden || se.Code == http.StatusNotFound)
 }
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
+
+// streamClient has no overall timeout; pings detect dead connections instead.
+var streamClient = &http.Client{Transport: &http.Transport{
+	Proxy:               http.ProxyFromEnvironment,
+	DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+	TLSHandshakeTimeout: 10 * time.Second,
+	Protocols:           http2Only(),
+	HTTP2:               &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second},
+}}
+
+func http2Only() *http.Protocols {
+	p := new(http.Protocols)
+	p.SetHTTP2(true)
+	p.SetUnencryptedHTTP2(true) // used only for http:// servers, see NormalizeServer
+	return p
+}
 
 // NormalizeServer requires HTTPS, except for loopback addresses or when
 // insecure is set.
@@ -144,12 +161,8 @@ func (a Account) Join(ctx context.Context, network, name, publicKey string) (n N
 	return n, err
 }
 
-func (a Account) Netmap(ctx context.Context, network string) (m Netmap, err error) {
-	err = a.call(ctx, "GET", "/v1/networks/"+url.PathEscape(network)+"/netmap", nil, &m)
-	return m, err
-}
-
-// SetEndpoints publishes the addresses at which peers may reach a node.
-func (a Account) SetEndpoints(ctx context.Context, node string, endpoints []string) error {
-	return a.call(ctx, "PUT", "/v1/nodes/"+url.PathEscape(node)+"/endpoints", map[string]any{"endpoints": endpoints}, nil)
+// Coordinate opens the stream that keeps a node informed about its network. The
+// caller sends Hello first.
+func (a Account) Coordinate(ctx context.Context) *connect.BidiStreamForClient[pb.ConnectRequest, pb.ConnectResponse] {
+	return sitkav1connect.NewCoordinatorServiceClient(streamClient, a.Server).Connect(ctx)
 }

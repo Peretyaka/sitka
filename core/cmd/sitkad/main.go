@@ -27,7 +27,11 @@ func run() error {
 	socket := flag.String("socket", daemon.DefaultSocket, "control socket")
 	dir := flag.String("state", "/var/lib/sitka", "state directory")
 	insecure := flag.Bool("insecure-http", false, "allow servers without TLS (tests only)")
+	debug := flag.Bool("debug", false, "log connection details")
 	flag.Parse()
+	if *debug {
+		slog.SetLogLoggerLevel(slog.LevelDebug)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

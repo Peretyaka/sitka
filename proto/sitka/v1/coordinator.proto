@@ -2,18 +2,25 @@ syntax = "proto3";
 
 package sitka.v1;
 
-// Клієнт <-> coordinator. Одне з'єднання на акаунт несе всі його мережі.
+import "google/protobuf/timestamp.proto";
+
+option go_package = "sitka/gen/sitka/v1;sitkav1";
+
+// Клієнт <-> coordinator.
 service CoordinatorService {
-  // Перше повідомлення клієнта: Hello. Далі сервер шле знімки при кожній зміні.
+  // Один потік на вузол (пристрій у мережі). Перше повідомлення клієнта: Hello.
+  // Коди UNAUTHENTICATED і PERMISSION_DENIED означають, що доступу більше немає
+  // і клієнт має вимкнути тунель; за інших помилок тунель працює далі.
   rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
 }
 
 // coordinator <-> api (внутрішній контур). Рішення про доступ приймає лише api.
 service AccessService {
-  // Перевіряє токен і повертає вузли, від імені яких він може діяти.
+  // Перевіряє, що сесія дійсна і вузол належить її користувачу та має доступ.
   rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
+  // NOT_FOUND, якщо мережі немає.
   rpc GetNetworkSnapshot(GetNetworkSnapshotRequest) returns (GetNetworkSnapshotResponse);
-  // Повідомляє про мережі, знімки яких треба перечитати, та закриті сесії.
+  // Порожні повідомлення надходять регулярно й означають, що потік живий.
   rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
 }
 
@@ -24,60 +31,65 @@ message Node {
   string user_email = 3;
   bytes public_key = 4;
   string ip = 5;
-  // Підмережі, доступні через цей вузол; 0.0.0.0/0 означає exit node.
-  repeated string routes = 6;
+  // Чи підключений вузол до coordinator. Заповнює coordinator.
+  bool online = 6;
 }
 
 message NetworkSnapshot {
   string network_id = 1;
-  // Зростає при кожній зміні; старіші знімки клієнт відкидає.
-  uint64 version = 2;
-  string name = 3;
-  string cidr = 4;
-  repeated Node nodes = 5;
-}
-
-// Непрозорі для сервера дані встановлення прямого з'єднання між вузлами.
-message Signal {
-  string network_id = 1;
-  string from_node_id = 2;
-  string to_node_id = 3;
-  bytes payload = 4;
+  string name = 2;
+  string cidr = 3;
+  repeated Node nodes = 4;
 }
 
 message Hello {
   string token = 1;
-  repeated string node_ids = 2;
+  string node_id = 2;
 }
+
+// Непрозорі для сервера дані встановлення прямого з'єднання. Від клієнта
+// node_id означає отримувача, до клієнта - відправника.
+message Signal {
+  string node_id = 1;
+  bytes payload = 2;
+}
+
+message Keepalive {}
 
 message ConnectRequest {
   oneof message {
     Hello hello = 1;
     Signal signal = 2;
+    Keepalive keepalive = 3;
   }
 }
 
-// Доступ до мережі забрано: клієнт має вимкнути її тунель.
-message NetworkRemoved {
-  string network_id = 1;
+// STUN і TURN (UDP та TCP) за однією адресою.
+message Relay {
+  // Порожньо: той самий хост, що й сервер.
+  string host = 1;
+  uint32 port = 2;
+  string username = 3;
+  string password = 4;
 }
 
 message ConnectResponse {
   oneof message {
-    NetworkSnapshot snapshot = 1;
-    NetworkRemoved removed = 2;
+    Relay relay = 1;
+    NetworkSnapshot snapshot = 2;
     Signal signal = 3;
   }
 }
 
 message AuthenticateRequest {
   string token = 1;
+  string node_id = 2;
 }
 
 message AuthenticateResponse {
   string session_id = 1;
-  // Ключ: node_id, значення: network_id.
-  map<string, string> node_networks = 2;
+  string network_id = 2;
+  google.protobuf.Timestamp expires_at = 3;
 }
 
 message GetNetworkSnapshotRequest {
@@ -91,6 +103,8 @@ message GetNetworkSnapshotResponse {
 message WatchChangesRequest {}
 
 message WatchChangesResponse {
-  repeated string network_ids = 1;
-  repeated string closed_session_ids = 2;
+  // Частину змін могло бути пропущено: треба перечитати все.
+  bool all = 1;
+  repeated string network_ids = 2;
+  repeated string closed_session_ids = 3;
 }

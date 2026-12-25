@@ -6,6 +6,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	pb "sitka/gen/sitka/v1"
 	"sitka/internal/client"
 	"sitka/internal/mux"
 )
@@ -91,7 +93,7 @@ func (d *Daemon) start(l *link) (*tunnel, error) {
 		return nil, errors.New("not signed in")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &tunnel{d: d, link: l, account: a, cancel: cancel, first: make(chan error, 1), stopped: make(chan struct{})}
+	t := &tunnel{d: d, link: l, account: a, cancel: cancel, first: make(chan error, 1), stopped: make(chan struct{}), out: make(chan *pb.ConnectRequest, sendQueue)}
 	d.tunnels[l] = t
 	go t.run(ctx)
 	return t, nil
@@ -140,6 +142,18 @@ func (d *Daemon) attach(l *link, self netip.Addr, real netip.Prefix) (*mux.Port,
 		}
 	}
 	return port, local, nil
+}
+
+// inVPN reports whether the host routes an address into one of the networks.
+func (d *Daemon) inVPN(a netip.Addr) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range d.used {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Daemon) Login(ctx context.Context, server, email, password string) (client.Account, error) {
@@ -299,7 +313,12 @@ func (d *Daemon) Up(ctx context.Context, name, email string) (Status, error) {
 	case <-ctx.Done():
 		err = ctx.Err()
 	case <-time.After(20 * time.Second):
-		err = errors.New("still connecting")
+		err = errors.New("still connecting in the background")
+		t.mu.Lock()
+		if t.err != nil {
+			err = fmt.Errorf("%w: %w", err, t.err)
+		}
+		t.mu.Unlock()
 	}
 	if client.Denied(err) {
 		d.stop(l)
@@ -344,7 +363,8 @@ type PeerStatus struct {
 	Name      string     `json:"name"`
 	User      string     `json:"user"`
 	IP        netip.Addr `json:"ip"` // as seen by this host
-	Endpoint  string     `json:"endpoint"`
+	Online    bool       `json:"online"`
+	Path      string     `json:"path"` // an address, "relay", or empty
 	Connected bool       `json:"connected"`
 	Rx        int64      `json:"rx"`
 	Tx        int64      `json:"tx"`
@@ -372,15 +392,15 @@ func (t *tunnel) status() Status {
 		return s
 	}
 	s.IP, s.Local, s.Real = t.port.Self(), t.local, t.real
-	stats, _, err := t.stats()
+	stats, err := t.stats()
 	if err != nil {
 		s.Error = err.Error()
 	}
 	for key, p := range t.peers {
 		st := stats[key]
 		s.Peers = append(s.Peers, PeerStatus{
-			Name: p.node.Name, User: p.node.UserEmail, IP: mux.Translate(p.node.IP, t.real, t.local),
-			Endpoint: st.Endpoint, Connected: time.Since(st.Handshake) < handshakeTTL, Rx: st.Rx, Tx: st.Tx,
+			Name: p.node.Name, User: p.node.UserEmail, IP: mux.Translate(p.ip, t.real, t.local), Online: p.node.Online,
+			Path: p.conn.Path(), Connected: p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL, Rx: st.Rx, Tx: st.Tx,
 		})
 	}
 	slices.SortFunc(s.Peers, func(a, b PeerStatus) int { return a.IP.Compare(b.IP) })
@@ -409,6 +429,12 @@ func newKey() string {
 	b[0] &= 248 // the usual X25519 clamping, so the key matches `wg genkey`
 	b[31] = b[31]&127 | 64
 	return base64.StdEncoding.EncodeToString(b)
+}
+
+// publicHex converts a public key from the API to WireGuard's own format.
+func publicHex(b64 string) string {
+	b, _ := base64.StdEncoding.DecodeString(b64)
+	return hex.EncodeToString(b)
 }
 
 func decodeKey(s string) (private []byte, public string, err error) {
