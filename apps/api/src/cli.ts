@@ -1,6 +1,6 @@
 import { text } from 'node:stream/consumers';
 import { email, newPassword } from './auth.js';
-import { createAdmin } from './create-admin.js';
+import { createAdmin, resetMfa } from './create-admin.js';
 import { connect, requireEnv } from './db.js';
 import { migrate } from './migrate.js';
 
@@ -16,7 +16,15 @@ if (command === 'migrate' && args.length === 0) {
   const db = connect(requireEnv('DATABASE_URL'));
   await createAdmin(db, address, password, args[1] ?? 'default').finally(() => db.destroy());
   console.log(`created admin ${address}`);
+} else if (command === 'reset-mfa' && args[0] && args.length === 1) {
+  const address = email.parse(args[0]);
+  const db = connect(requireEnv('DATABASE_URL'));
+  await resetMfa(db, address).finally(() => db.destroy());
+  console.log(`${address} will set up two-factor sign-in again`);
 } else {
-  console.error('usage: cli migrate | cli create-admin EMAIL [ORGANIZATION]  (password is read from stdin)');
+  console.error(`usage:
+  cli migrate
+  cli create-admin EMAIL [ORGANIZATION]   (password is read from stdin)
+  cli reset-mfa EMAIL                     for an admin who lost the authenticator app`);
   process.exit(2);
 }

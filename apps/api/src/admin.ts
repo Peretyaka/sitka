@@ -1,16 +1,16 @@
 import {
-  Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException,
-  Param, Post, Put, Req, UseGuards,
+  Body, ConflictException, Controller, Delete, ForbiddenException, Get, Inject, NotFoundException,
+  Param, Post, Put, UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import { sql, type AnyColumn } from 'kysely';
 import { z } from 'zod';
-import {
-  AdminGuard, checkCredentials, closeSession, credentials, CurrentUser, email, hashPassword, newPassword, openSession,
-  type User,
-} from './auth.js';
-import { DB, type Db, type Role } from './db.js';
+import { AdminLoginController, SecondFactorController } from './admin-auth.js';
+import { audit } from './audit.js';
+import { AdminGuard, CurrentUser, email, hashPassword, newPassword, type User } from './auth.js';
+import { DB, type Database, type Db, type Role } from './db.js';
 import { Validate } from './http.js';
 import { parseCidr } from './ip.js';
+import { PlatformController } from './platform.js';
 
 const name = z.string().trim().min(1).max(100);
 const named = z.object({ name });
@@ -18,6 +18,7 @@ const memberInput = z.object({
   email, name: z.string().trim().max(100).default(''), password: newPassword.optional(),
   role: z.enum(['admin', 'member']).default('member'),
 });
+const roleInput = z.object({ role: z.enum(['owner', 'admin', 'member']) });
 const networkInput = z.object({
   name,
   cidr: z.string().transform((value, ctx) => {
@@ -28,66 +29,6 @@ const networkInput = z.object({
   }),
 });
 
-const audit = (db: Db, actor: User, organization_id: string | null, action: string, details: object) =>
-  db.insertInto('audit_log')
-    .values({ actor_id: actor.id, organization_id, action, details: JSON.stringify(details) }).execute();
-
-@Controller('v1')
-export class AdminLoginController {
-  constructor(@Inject(DB) private readonly db: Db) {}
-
-  @Post('login') @HttpCode(200)
-  async login(@Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
-    const user = await checkCredentials(this.db, input);
-    const manages = await this.db.selectFrom('organization_members').select('role')
-      .where('user_id', '=', user.id).where('role', 'in', ['owner', 'admin']).executeTakeFirst();
-    if (!manages && !user.is_platform_admin) throw new ForbiddenException('admin only');
-    return { token: await openSession(this.db, 'admin_sessions', user), user };
-  }
-}
-
-/** Operations on the whole installation. Gives no access inside organizations. */
-@Controller('v1/platform')
-@UseGuards(AdminGuard)
-export class PlatformController {
-  constructor(@Inject(DB) private readonly db: Db) {}
-
-  private check(user: User) {
-    if (!user.is_platform_admin) throw new ForbiddenException('platform admin only');
-  }
-
-  @Get('organizations') organizations(@CurrentUser() user: User) {
-    this.check(user);
-    return this.db.selectFrom('organizations').selectAll().orderBy('name').execute();
-  }
-
-  @Post('organizations')
-  createOrganization(@CurrentUser() user: User, @Body(new Validate(named)) input: z.infer<typeof named>) {
-    this.check(user);
-    return this.db.transaction().execute(async (tx) => {
-      const org = await tx.insertInto('organizations').values(input).returningAll().executeTakeFirstOrThrow();
-      await tx.insertInto('organization_members')
-        .values({ organization_id: org.id, user_id: user.id, role: 'owner' }).execute();
-      await audit(tx, user, org.id, 'organization.create', org);
-      return org;
-    });
-  }
-
-  private async setDisabled(actor: User, id: string, disabled: boolean) {
-    this.check(actor);
-    if (id === actor.id) throw new ConflictException('cannot change your own account');
-    await this.db.transaction().execute(async (tx) => {
-      const row = await tx.updateTable('users').set({ disabled_at: disabled ? new Date() : null })
-        .where('id', '=', id).returning('id').executeTakeFirst();
-      if (!row) throw new NotFoundException('not found');
-      await audit(tx, actor, null, disabled ? 'user.disable' : 'user.enable', { user_id: id });
-    });
-    return {};
-  }
-  @Put('users/:id/disabled') disable(@CurrentUser() u: User, @Param('id') id: string) { return this.setDisabled(u, id, true); }
-  @Delete('users/:id/disabled') enable(@CurrentUser() u: User, @Param('id') id: string) { return this.setDisabled(u, id, false); }
-}
-
 /** Links that grant access. Composite foreign keys keep both sides in one organization. */
 const LINKS = {
   'group-members': { table: 'group_members', owner: 'group_id', member: 'user_id' },
@@ -95,16 +36,16 @@ const LINKS = {
   'network-groups': { table: 'network_groups', owner: 'network_id', member: 'group_id' },
 } as const;
 
+type LinkTable = (typeof LINKS)[keyof typeof LINKS]['table'];
+
+/** Ids linked to a row of the outer query. */
+const ids = <T extends LinkTable>(table: T, column: AnyColumn<Database, T>, owner: AnyColumn<Database, T>, outer: string) =>
+  sql<string[]>`ARRAY(SELECT ${sql.ref(column)} FROM ${sql.table(table)} WHERE ${sql.ref(owner)} = ${sql.ref(outer)})`;
+
 @Controller('v1')
 @UseGuards(AdminGuard)
 export class OrganizationController {
   constructor(@Inject(DB) private readonly db: Db) {}
-
-  @Post('logout') @HttpCode(200)
-  async logout(@Req() req: Request) {
-    await closeSession(this.db, 'admin_sessions', req);
-    return {};
-  }
 
   @Get('me') async me(@CurrentUser() user: User) {
     const organizations = await this.db.selectFrom('organization_members')
@@ -147,6 +88,19 @@ export class OrganizationController {
     });
   }
 
+  @Put('organizations/:org/members/:id/role')
+  async setRole(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(roleInput)) input: z.infer<typeof roleInput>) {
+    if ((await this.role(user, org)) !== 'owner') throw new ForbiddenException('owner only');
+    if (id === user.id) throw new ConflictException('cannot change your own role'); // so an owner always remains
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.updateTable('organization_members').set(input)
+        .where('organization_id', '=', org).where('user_id', '=', id).returning('user_id').executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await audit(tx, user, org, 'member.role', { user_id: id, ...input });
+    });
+    return {};
+  }
+
   @Delete('organizations/:org/members/:id')
   async removeMember(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     const removable: Role[] = (await this.role(user, org)) === 'owner' ? ['admin', 'member'] : ['member'];
@@ -162,7 +116,8 @@ export class OrganizationController {
 
   @Get('organizations/:org/groups') async groups(@CurrentUser() user: User, @Param('org') org: string) {
     await this.role(user, org);
-    return this.db.selectFrom('groups').select(['id', 'name']).where('organization_id', '=', org).orderBy('name').execute();
+    return this.db.selectFrom('groups').select(['id', 'name', ids('group_members', 'user_id', 'group_id', 'groups.id').as('users')])
+      .where('organization_id', '=', org).orderBy('name').execute();
   }
 
   @Post('organizations/:org/groups')
@@ -178,7 +133,11 @@ export class OrganizationController {
 
   @Get('organizations/:org/networks') async networks(@CurrentUser() user: User, @Param('org') org: string) {
     await this.role(user, org);
-    return this.db.selectFrom('networks').select(['id', 'name', 'cidr']).where('organization_id', '=', org).orderBy('name').execute();
+    return this.db.selectFrom('networks').select([
+      'id', 'name', 'cidr',
+      ids('network_users', 'user_id', 'network_id', 'networks.id').as('users'),
+      ids('network_groups', 'group_id', 'network_id', 'networks.id').as('groups'),
+    ]).where('organization_id', '=', org).orderBy('name').execute();
   }
 
   @Post('organizations/:org/networks')
@@ -191,6 +150,45 @@ export class OrganizationController {
       return network;
     });
   }
+
+  /** Devices of all networks, including those whose owner has lost access. */
+  @Get('organizations/:org/nodes') async nodes(@CurrentUser() user: User, @Param('org') org: string) {
+    await this.role(user, org);
+    return this.db.selectFrom('nodes').innerJoin('networks', 'networks.id', 'nodes.network_id').leftJoin('users', 'users.id', 'nodes.user_id')
+      .leftJoin('active_nodes', 'active_nodes.id', 'nodes.id')
+      .select(['nodes.id', 'nodes.name', 'nodes.ip', 'nodes.created_at', 'nodes.network_id', 'networks.name as network', 'users.email as user'])
+      .select((eb) => eb('active_nodes.id', 'is not', null).as('has_access'))
+      .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('nodes.ip').execute();
+  }
+
+  /** Removes a device and blocks its key, because clients register again on their own. */
+  @Delete('organizations/:org/nodes/:id')
+  async removeNode(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
+    await this.role(user, org);
+    await this.db.transaction().execute(async (tx) => {
+      const node = await tx.deleteFrom('nodes').where('organization_id', '=', org).where('id', '=', id)
+        .returning(['network_id', 'public_key', 'name', 'user_id']).executeTakeFirst();
+      if (!node) throw new NotFoundException('not found');
+      await tx.insertInto('removed_keys').values({ network_id: node.network_id, public_key: node.public_key })
+        .onConflict((c) => c.doNothing()).execute();
+      await audit(tx, user, org, 'node.remove', node);
+    });
+    return {};
+  }
+
+  private async remove(user: User, org: string, table: 'groups' | 'networks', id: string) {
+    await this.role(user, org);
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.deleteFrom(table).where('organization_id', '=', org).where('id', '=', id).returning(['id', 'name']).executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await audit(tx, user, org, table === 'groups' ? 'group.delete' : 'network.delete', row);
+    });
+    return {};
+  }
+  @Delete('organizations/:org/groups/:id')
+  removeGroup(@CurrentUser() u: User, @Param('org') org: string, @Param('id') id: string) { return this.remove(u, org, 'groups', id); }
+  @Delete('organizations/:org/networks/:id')
+  removeNetwork(@CurrentUser() u: User, @Param('org') org: string, @Param('id') id: string) { return this.remove(u, org, 'networks', id); }
 
   private async setLink(user: User, org: string, kind: string, owner: string, member: string, add: boolean) {
     await this.role(user, org);
@@ -222,9 +220,10 @@ export class OrganizationController {
 
   @Get('organizations/:org/audit') async auditLog(@CurrentUser() user: User, @Param('org') org: string) {
     await this.role(user, org);
-    return this.db.selectFrom('audit_log').select(['id', 'at', 'actor_id', 'action', 'details'])
-      .where('organization_id', '=', org).orderBy('id', 'desc').limit(200).execute();
+    return this.db.selectFrom('audit_log').leftJoin('users', 'users.id', 'actor_id')
+      .select(['audit_log.id', 'at', 'users.email as actor', 'action', 'details'])
+      .where('organization_id', '=', org).orderBy('audit_log.id', 'desc').limit(200).execute();
   }
 }
 
-export const adminControllers = [AdminLoginController, PlatformController, OrganizationController];
+export const adminControllers = [AdminLoginController, SecondFactorController, PlatformController, OrganizationController];

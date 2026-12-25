@@ -156,21 +156,49 @@ func (d *Daemon) inVPN(a netip.Addr) bool {
 	return false
 }
 
+// Login signs in with a password.
 func (d *Daemon) Login(ctx context.Context, server, email, password string) (client.Account, error) {
-	d.ops.Lock()
-	defer d.ops.Unlock()
 	server, err := client.NormalizeServer(server, d.insecure)
 	if err != nil {
 		return client.Account{}, err
 	}
 	a, err := client.Login(ctx, server, email, password)
 	if err != nil {
-		return a, err
+		return client.Account{}, err
 	}
+	return d.addAccount(a)
+}
+
+// StartSignIn begins a sign-in that is approved in a browser.
+func (d *Daemon) StartSignIn(ctx context.Context, server string) (client.SignIn, error) {
+	server, err := client.NormalizeServer(server, d.insecure)
+	if err != nil {
+		return client.SignIn{}, err
+	}
+	return client.StartSignIn(ctx, server, d.hostname)
+}
+
+// FinishSignIn waits for the approval and adds the account.
+func (d *Daemon) FinishSignIn(ctx context.Context, server, secret string) (client.Account, error) {
+	server, err := client.NormalizeServer(server, d.insecure)
+	if err != nil {
+		return client.Account{}, err
+	}
+	a, err := client.SignIn{Server: server, Secret: secret}.Wait(ctx)
+	if err != nil {
+		return client.Account{}, err
+	}
+	return d.addAccount(a)
+}
+
+// addAccount stores a signed-in account, replacing its previous session.
+func (d *Daemon) addAccount(a client.Account) (client.Account, error) {
+	d.ops.Lock()
+	defer d.ops.Unlock()
 	d.mu.Lock()
 	d.state.removeAccount(a.Server, a.Email)
 	d.state.Accounts = append(d.state.Accounts, a)
-	err = d.state.save(d.path)
+	err := d.state.save(d.path)
 	links := d.links(a)
 	d.mu.Unlock()
 	// Running networks still hold the previous session.
@@ -212,10 +240,14 @@ func (d *Daemon) Logout(ctx context.Context, server, email string) error {
 	if !ok {
 		return errors.New("no such account")
 	}
+	keys := []string{}
 	for _, l := range links {
 		d.stop(l)
+		if _, public, err := decodeKey(l.PrivateKey); err == nil {
+			keys = append(keys, public)
+		}
 	}
-	if err := a.Logout(ctx); err != nil && !client.Denied(err) {
+	if err := a.Logout(ctx, keys); err != nil && !client.Denied(err) {
 		slog.Warn("the server did not end the session", "server", a.Server, "err", err)
 	}
 	d.mu.Lock()

@@ -4,6 +4,14 @@ import pg from 'pg';
 export type Role = 'owner' | 'admin' | 'member';
 
 interface SessionTable { token_hash: Buffer; user_id: string; expires_at: Date }
+interface StateTable {
+  state_hash: Buffer; provider_id: string; verifier: string; nonce: string; user_code: string | null; expires_at: Date;
+}
+interface AttemptTable { key: string; count: number; resets_at: Date }
+export interface ProviderTable {
+  id: Generated<string>; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; client_secret: string;
+  trust_email: Generated<boolean>; enabled: Generated<boolean>;
+}
 
 export interface Database {
   users: {
@@ -11,7 +19,16 @@ export interface Database {
     is_platform_admin: Generated<boolean>; disabled_at: Date | null;
   };
   sessions: SessionTable;
-  admin_sessions: SessionTable;
+  admin_sessions: SessionTable & { mfa_at: Date | null };
+  sso_states: StateTable;
+  admin_sso_states: StateTable;
+  attempts: AttemptTable;
+  admin_attempts: AttemptTable;
+  identity_providers: ProviderTable;
+  user_identities: { provider_id: string; subject: string; user_id: string };
+  device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; expires_at: Date };
+  admin_totp: { user_id: string; secret: Buffer; confirmed: Generated<boolean>; last_step: Generated<string | number> };
+  removed_keys: { network_id: string; public_key: string };
   organizations: { id: Generated<string>; name: string };
   organization_members: { organization_id: string; user_id: string; role: Role };
   groups: { id: Generated<string>; organization_id: string; name: string };
@@ -22,6 +39,7 @@ export interface Database {
   nodes: {
     id: Generated<string>; organization_id: string; network_id: string; user_id: string | null;
     enrollment_key_id: string | null; name: string; public_key: string; ip: string;
+    created_at: Generated<Date>;
   };
   audit_log: {
     id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string;

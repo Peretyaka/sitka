@@ -1,0 +1,13 @@
+export type Role = 'owner' | 'admin' | 'member';
+export interface Me { id: string; email: string; is_platform_admin: boolean; organizations: { id: string; name: string; role: Role }[] }
+export interface Member { id: string; email: string; name: string; role: Role; disabled_at: string | null }
+export interface Group { id: string; name: string; users: string[] }
+export interface Network { id: string; name: string; cidr: string; users: string[]; groups: string[] }
+export interface Device { id: string; name: string; ip: string; network: string; user: string | null; created_at: string; has_access: boolean }
+export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
+export interface PlatformUser {
+  id: string; email: string; name: string; is_platform_admin: boolean; disabled_at: string | null; has_password: boolean; has_mfa: boolean;
+}
+export interface IdentityProvider {
+  id: string; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; trust_email: boolean; enabled: boolean;
+}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestNormalizeServer(t *testing.T) {
@@ -37,6 +38,38 @@ func TestLoginSendsJSON(t *testing.T) {
 	a, err := Login(t.Context(), srv.Server, "me@example.com", "password")
 	if err != nil || a.Token != "t" || a.Email != "me@example.com" {
 		t.Fatalf("got %+v, %v", a, err)
+	}
+}
+
+func TestSignInWaitsForApproval(t *testing.T) {
+	pollInterval = time.Millisecond
+	polls := 0
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/device" {
+			w.Write([]byte(`{"url":"https://vpn.example/?code=A","code":"A","secret":"s","expires_in":600}`))
+			return
+		}
+		switch polls++; polls {
+		case 1:
+			w.Write([]byte(`{"pending":true}`))
+		case 2:
+			w.WriteHeader(502) // a proxy restart must not end the sign-in
+		case 3:
+			w.Write([]byte(`{"token":"t","user":{"email":"me@example.com"}}`))
+		default:
+			w.WriteHeader(404)
+			w.Write([]byte(`{"error":"the sign-in request has expired"}`))
+		}
+	})
+	s, err := StartSignIn(t.Context(), srv.Server, "laptop")
+	if err != nil || s.Code != "A" {
+		t.Fatalf("got %+v, %v", s, err)
+	}
+	if a, err := s.Wait(t.Context()); err != nil || a.Token != "t" || a.Email != "me@example.com" || a.Server != srv.Server {
+		t.Fatalf("got %+v, %v", a, err)
+	}
+	if _, err := s.Wait(t.Context()); !Denied(err) {
+		t.Fatalf("expired sign-in: %v", err)
 	}
 }
 

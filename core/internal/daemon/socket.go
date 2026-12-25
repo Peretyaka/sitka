@@ -22,6 +22,7 @@ type Request struct {
 	Email    string `json:"email,omitempty"`
 	Password string `json:"password,omitempty"`
 	Network  string `json:"network,omitempty"`
+	Secret   string `json:"secret,omitempty"`
 }
 
 type NetworkList struct {
@@ -48,6 +49,8 @@ func (d *Daemon) Handler() http.Handler {
 		})
 	}
 	handle("login", func(ctx context.Context, r Request) (any, error) { return d.Login(ctx, r.Server, r.Email, r.Password) })
+	handle("signin", func(ctx context.Context, r Request) (any, error) { return d.StartSignIn(ctx, r.Server) })
+	handle("signin-wait", func(ctx context.Context, r Request) (any, error) { return d.FinishSignIn(ctx, r.Server, r.Secret) })
 	handle("logout", func(ctx context.Context, r Request) (any, error) { return nil, d.Logout(ctx, r.Server, r.Email) })
 	handle("accounts", func(context.Context, Request) (any, error) { return d.Accounts(), nil })
 	handle("networks", func(ctx context.Context, _ Request) (any, error) {

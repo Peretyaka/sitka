@@ -15,3 +15,13 @@ export async function createAdmin(db: Db, email: string, password: string, organ
     return { user_id: user.id, organization_id: org.id };
   });
 }
+
+/** Lets an admin enrol a new second factor and ends their admin sessions. */
+export async function resetMfa(db: Db, email: string) {
+  await db.transaction().execute(async (tx) => {
+    const { id } = await tx.selectFrom('users').select('id').where('email', '=', email)
+      .executeTakeFirstOrThrow(() => new Error(`no such user: ${email}`));
+    await tx.deleteFrom('admin_totp').where('user_id', '=', id).execute();
+    await tx.deleteFrom('admin_sessions').where('user_id', '=', id).execute();
+  });
+}

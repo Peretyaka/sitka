@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { createHash, createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import { clientKey } from '../src/limit.js';
+import { base32, totp } from '../src/totp.js';
+import { adm, adminLogin, adminPassword, call, code, login, owner, password, pub, setCookie, setup } from './helpers.js';
+
+setup();
+
+/** A provider that speaks just enough OIDC and GitHub to sign `person` in. */
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+let person: { sub: string; email: string; email_verified?: boolean };
+let forgeNonce = false;
+let idp: Server, issuer: string;
+const codes = new Map<string, URLSearchParams>();
+
+before(async () => {
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  idp = createServer(async (req, res) => {
+    const url = new URL(req.url!, issuer);
+    const send = (body: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)); };
+    if (url.pathname === '/.well-known/openid-configuration') {
+      return send({ issuer, authorization_endpoint: `${issuer}/auth`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks` });
+    }
+    if (url.pathname === '/jwks') return send({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: '1', alg: 'RS256', use: 'sig' }] });
+    if (url.pathname === '/api/v3/user') return send({ id: 7 });
+    if (url.pathname === '/api/v3/user/emails') return send([{ email: person.email, primary: true, verified: person.email_verified ?? false }]);
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const form = new URLSearchParams(body);
+    const asked = codes.get(form.get('code') ?? '');
+    const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
+    if (!asked || asked.get('code_challenge') !== challenge || asked.get('redirect_uri') !== form.get('redirect_uri')) {
+      return send({ error: 'invalid_grant' }, 400);
+    }
+    if (url.pathname === '/login/oauth/access_token') return send({ access_token: 'a', token_type: 'bearer' });
+    const now = Math.floor(Date.now() / 1000);
+    const nonce = forgeNonce ? 'forged' : asked.get('nonce');
+    const input = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: issuer, aud: 'sitka', iat: now, exp: now + 60, nonce, ...person })}`;
+    const signature = createSign('RSA-SHA256').update(input).sign(privateKey).toString('base64url');
+    send({ access_token: 'a', token_type: 'bearer', id_token: `${input}.${signature}` });
+  });
+  await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
+  issuer = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`;
+});
+after(() => { idp.close(); });
+
+/** Goes through SSO like a browser and returns where it lands. */
+async function sso(url: string, path: string, provider: string, cookies = true) {
+  const start = await fetch(url + path, {
+    method: 'POST', body: JSON.stringify({ provider }), headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(start.status, 200, await start.clone().text());
+  const name = url === adm ? 'sitka_sso_admin' : 'sitka_sso_public';
+  const asked = new URL((await start.json() as { url: string }).url).searchParams;
+  const id = randomUUID();
+  codes.set(id, asked);
+  const back = await fetch(`${url}/v1/sso/callback?code=${id}&state=${asked.get('state')}`, {
+    redirect: 'manual', headers: cookies ? { cookie: `${name}=${setCookie(start, name)}` } : {},
+  });
+  return { location: back.headers.get('location'), session: setCookie(back, 'sitka_admin') };
+}
+
+const device = () => call(pub, '', 'POST', '/v1/device', { name: 'laptop' });
+const poll = (secret: string, want?: number) => call(pub, '', 'POST', '/v1/device/token', { secret }, want);
+
+test('a device is approved with a password', async () => {
+  const d = await device();
+  assert.equal(d.url, `http://app.test/?code=${d.code}`);
+  assert.deepEqual(await poll(d.secret), { pending: true });
+  assert.equal((await call(pub, '', 'GET', `/v1/device/${d.code.toLowerCase()}`)).name, 'laptop');
+  await call(pub, '', 'POST', `/v1/device/${d.code}/approve`, { email: 'root@example.com', password: 'wrong' }, 401);
+  assert.deepEqual(await poll(d.secret), { pending: true });
+  await call(pub, '', 'POST', `/v1/device/${d.code}/approve`, { email: 'root@example.com', password });
+  await call(pub, '', 'POST', `/v1/device/${d.code}/approve`, { email: 'root@example.com', password }, 404); // only once
+  const { token } = await poll(d.secret);
+  assert.equal((await call(pub, token, 'GET', '/v1/me')).email, 'root@example.com');
+  await poll(d.secret, 404); // the session is handed out once
+  await poll('x', 404);
+  await call(pub, '', 'GET', '/v1/device/BBBB-BBBB', undefined, 404);
+});
+
+test('sign-in through providers', async () => {
+  const root = await adminLogin('root@example.com');
+  const org = `/v1/organizations/${(await call(adm, root, 'GET', '/v1/me')).organizations[0].id}`;
+  await call(adm, root, 'POST', `${org}/members`, { email: 'dana@example.com' });
+  await call(adm, root, 'POST', `${org}/members`, { email: 'eve@example.com' });
+  const base = { client_id: 'sitka', client_secret: 'hush' };
+  const add = (body: object, want?: number) => call(adm, root, 'POST', '/v1/platform/providers', { ...base, ...body }, want);
+  await add({ kind: 'oidc', name: 'plain', issuer: 'http://idp.example.com' }, 400);
+  await add({ kind: 'oidc', name: 'typo', issuer: `${issuer}/nothing` }, 400);
+  const { id } = await add({ kind: 'oidc', name: 'Company', issuer: `${issuer}/` });
+  assert.ok(!JSON.stringify(await call(adm, root, 'GET', '/v1/platform/providers')).includes('hush'));
+
+  const signIn = async (provider = id) => {
+    const d = await device();
+    const { location } = await sso(pub, `/v1/device/${d.code}/sso`, provider);
+    return { location, result: await poll(d.secret) };
+  };
+  const refused = async (reason: string, provider = id) => {
+    const { location, result } = await signIn(provider);
+    assert.deepEqual([location, result], [`http://app.test/?error=${reason}`, { pending: true }]);
+  };
+
+  person = { sub: 'd1', email: 'dana@example.com', email_verified: false };
+  await refused('email'); // anyone could claim this address
+  person.email_verified = true;
+  forgeNonce = true;
+  await refused('provider');
+  forgeNonce = false;
+  const dana = await signIn();
+  assert.equal(dana.location, 'http://app.test/?done=1');
+  assert.equal(dana.result.user.email, 'dana@example.com');
+
+  person = { sub: 'd1', email: 'eve@example.com', email_verified: true };
+  assert.equal((await signIn()).result.user.email, 'dana@example.com'); // the identity decides, not the address
+  person = { sub: 'd2', email: 'dana@example.com', email_verified: true };
+  await refused('other_identity');
+  person = { sub: 'x', email: 'stranger@example.com', email_verified: true };
+  await refused('no_account');
+
+  // Another browser cannot finish the sign-in: that would sign its owner in as someone else.
+  person = { sub: 'd1', email: 'dana@example.com', email_verified: true };
+  const d = await device();
+  assert.equal((await sso(pub, `/v1/device/${d.code}/sso`, id, false)).location, 'http://app.test/?error=expired');
+
+  const github = (await add({ kind: 'github', name: 'GitHub', issuer })).id;
+  person = { sub: '', email: 'eve@example.com', email_verified: true };
+  assert.equal((await signIn(github)).result.user.email, 'eve@example.com');
+
+  // The admin panel: members are refused, admins still need the second factor.
+  person = { sub: 'd1', email: 'dana@example.com', email_verified: true };
+  assert.deepEqual(await sso(adm, '/v1/sso', id), { location: 'http://app.test/?error=not_admin', session: '' });
+  person = { sub: 'r1', email: 'root@example.com', email_verified: true };
+  const { session } = await sso(adm, '/v1/sso', id);
+  assert.equal((await call(adm, session, 'GET', '/v1/session')).mfa, 'required');
+  await call(adm, session, 'GET', '/v1/me', undefined, 403);
+
+  await call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { enabled: false });
+  const late = await device();
+  assert.deepEqual((await call(pub, '', 'GET', `/v1/device/${late.code}`)).providers.map((p: any) => p.name), ['GitHub']);
+  await call(pub, '', 'POST', `/v1/device/${late.code}/sso`, { provider: id }, 404);
+});
+
+test('the admin API requires a second factor', async () => {
+  const root = await adminLogin('root@example.com');
+  const org = `/v1/organizations/${(await call(adm, root, 'GET', '/v1/me')).organizations[0].id}`;
+  const { id } = await call(adm, root, 'POST', `${org}/members`, { email: 'olga@example.com', password, role: 'admin' });
+  await call(adm, root, 'POST', `${org}/members`, { email: 'user@example.com', password });
+  await call(adm, '', 'POST', '/v1/login', { email: 'user@example.com', password }, 403);
+
+  const first = await adminPassword('olga@example.com');
+  assert.equal((await call(adm, first, 'GET', '/v1/session')).mfa, 'setup');
+  await call(adm, first, 'GET', `${org}/members`, undefined, 403);
+  await call(adm, first, 'POST', '/v1/mfa/verify', { code: '000000' }, 401);
+  const { secret, uri } = await call(adm, first, 'POST', '/v1/mfa/setup');
+  assert.ok(uri.startsWith('otpauth://totp/Sitka:olga%40example.com?secret=') && uri.includes(secret));
+  const used = await code('olga@example.com');
+  await call(adm, first, 'POST', '/v1/mfa/verify', { code: used });
+  await call(adm, first, 'GET', `${org}/members`);
+
+  const second = await adminPassword('olga@example.com');
+  await call(adm, second, 'POST', '/v1/mfa/setup', undefined, 409); // a password alone cannot replace the factor
+  await call(adm, second, 'POST', '/v1/mfa/verify', { code: used }, 401); // a code works once
+  for (let i = 0; i < 8; i++) await call(adm, second, 'POST', '/v1/mfa/verify', { code: '000000' }, 401);
+  await call(adm, second, 'POST', '/v1/mfa/verify', { code: '000000' }, 429);
+
+  await call(adm, first, 'GET', '/v1/platform/users', undefined, 403);
+  await call(adm, root, 'DELETE', `/v1/platform/users/${id}/mfa`);
+  await call(adm, first, 'GET', `${org}/members`, undefined, 401);
+  assert.equal((await call(adm, await adminPassword('olga@example.com'), 'GET', '/v1/session')).mfa, 'setup');
+
+  const foreign = await fetch(`${adm}/v1/me`, { headers: { cookie: `sitka_admin=${root}`, origin: 'http://localhost:5000' } });
+  assert.equal(foreign.status, 403);
+});
+
+test('roles and platform actions on users', async () => {
+  const root = await adminLogin('root@example.com');
+  const me = await call(adm, root, 'GET', '/v1/me');
+  const org = `/v1/organizations/${me.organizations[0].id}`;
+  const { id } = await call(adm, root, 'POST', `${org}/members`, { email: 'zoe@example.com', password });
+  await call(adm, root, 'PUT', `${org}/members/${id}/role`, { role: 'admin' });
+  await call(adm, root, 'PUT', `${org}/members/${me.id}/role`, { role: 'member' }, 409);
+  await call(adm, await adminLogin('zoe@example.com'), 'PUT', `${org}/members/${id}/role`, { role: 'owner' }, 403);
+
+  const token = await login('zoe@example.com');
+  await call(adm, root, 'DELETE', `/v1/platform/users/${id}/sessions`);
+  await call(pub, token, 'GET', '/v1/me', undefined, 401);
+  await call(adm, root, 'PUT', `/v1/platform/users/${id}/password`, { password: 'another-password' });
+  await call(pub, '', 'POST', '/v1/login', { email: 'zoe@example.com', password }, 401);
+  const zoe = (await call(adm, root, 'GET', '/v1/platform/users')).find((u: any) => u.id === id);
+  assert.deepEqual([zoe.has_password, zoe.has_mfa], [true, true]);
+  assert.ok((await call(adm, root, 'GET', '/v1/platform/audit')).some((e: any) => e.action === 'user.password_set' && e.actor === 'root@example.com'));
+});
+
+test('password guessing is limited', async () => {
+  await owner.deleteFrom('attempts').execute();
+  const guess = (want: number, pass = 'wrong') => call(pub, '', 'POST', '/v1/login', { email: 'root@example.com', password: pass }, want);
+  for (let i = 0; i < 25; i++) await guess(200, password); // successes do not count
+  await Promise.all(Array.from({ length: 20 }, () => guess(401)));
+  await guess(429);
+  await guess(429, password);
+  await owner.updateTable('attempts').set({ resets_at: new Date(0) }).execute();
+  await guess(200, password);
+});
+
+test('codes and address keys', () => {
+  const secret = Buffer.from('12345678901234567890'); // RFC 6238 test vectors
+  assert.equal(totp(secret, Math.floor(59 / 30)), '287082');
+  assert.equal(totp(secret, Math.floor(1111111109 / 30)), '081804');
+  assert.equal(base32(secret), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+  assert.equal(clientKey('::ffff:192.0.2.1'), 'ip:192.0.2.1');
+  assert.equal(clientKey('2001:db8:1:2:3:4:5:6'), clientKey('2001:db8:1:2::9'));
+  assert.notEqual(clientKey('2001:db8:1:2::9'), clientKey('2001:db8:1:3::9'));
+});

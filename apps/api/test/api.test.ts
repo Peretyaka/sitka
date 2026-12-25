@@ -1,43 +1,11 @@
-import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { after, before, test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { Code, ConnectError, createClient, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-node';
-import type { INestApplication } from '@nestjs/common';
 import { sql } from 'kysely';
-import { adminControllers } from '../src/admin.js';
-import { createAdmin } from '../src/create-admin.js';
-import { connect, requireEnv, type Db } from '../src/db.js';
 import { AccessService, type WatchChangesResponse } from '../src/gen/sitka/v1/coordinator_pb.js';
-import { createApp } from '../src/http.js';
-import { accessMiddleware, ChangeFeed } from '../src/internal.js';
 import { freeIp, parseCidr } from '../src/ip.js';
-import { migrate } from '../src/migrate.js';
-import { publicControllers } from '../src/public.js';
-
-const password = 'correct-horse';
-const ownerUrl = requireEnv('TEST_DATABASE_URL'); // tests need a disposable database
-const as = (user: string) => Object.assign(new URL(ownerUrl), { username: user, password: user }).href;
-
-let owner: Db, publicDb: Db, adminDb: Db;
-let apps: INestApplication[];
-let pub: string, adm: string, int: string;
-let feed: ChangeFeed;
-let access: Client<typeof AccessService>;
-
-const key = () => randomBytes(32).toString('base64');
-
-async function call(url: string, token: string, method: string, path: string, body?: unknown, want?: number): Promise<any> {
-  const res = await fetch(url + path, {
-    method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-  });
-  const data = await res.json();
-  if (want ? res.status !== want : !res.ok) assert.fail(`${method} ${path}: ${res.status} ${JSON.stringify(data)}`);
-  return data;
-}
-const login = async (url: string, email: string) => (await call(url, '', 'POST', '/v1/login', { email, password })).token as string;
+import { adm, adminLogin, call, int, key, login, password, pub, publicDb, setup } from './helpers.js';
 
 const accessWith = (secret: string) => createClient(AccessService, createConnectTransport({
   baseUrl: int, httpVersion: '1.1',
@@ -46,7 +14,7 @@ const accessWith = (secret: string) => createClient(AccessService, createConnect
 const names = async (networkId: string) => (await access.getNetworkSnapshot({ networkId })).snapshot!.nodes.map((n) => n.name);
 const denied = (call: Promise<unknown>, code: Code) => assert.rejects(call, (e) => e instanceof ConnectError && e.code === code);
 
-async function watchChanges() {
+async function watchChanges(t: TestContext) {
   const abort = new AbortController();
   const stream = access.watchChanges({}, { signal: abort.signal })[Symbol.asyncIterator]();
   const until = async (match: (c: WatchChangesResponse) => boolean) => {
@@ -59,36 +27,20 @@ async function watchChanges() {
     clearTimeout(timer);
   };
   await until((c) => c.all);
-  return { until, stop: async () => { abort.abort(); await stream.next().catch(() => {}); } };
+  t.after(async () => { abort.abort(); await stream.next().catch(() => {}); });
+  return until;
 }
 
-before(async () => {
-  const roles = { sitka_public: 'sitka_public', sitka_admin: 'sitka_admin' };
-  await migrate(ownerUrl, roles);
-  await migrate(ownerUrl, roles); // must be repeatable
-  [owner, publicDb, adminDb] = [connect(ownerUrl), connect(as('sitka_public')), connect(as('sitka_admin'))];
-  await sql`TRUNCATE users, organizations, audit_log CASCADE`.execute(owner);
-  await createAdmin(owner, 'root@example.com', password, 'acme');
-  apps = [await createApp(publicDb, publicControllers), await createApp(adminDb, adminControllers), await createApp(publicDb, [])];
-  feed = new ChangeFeed(as('sitka_public'));
-  apps[2]!.use(accessMiddleware(publicDb, feed, 'secret'));
-  for (const app of apps) await app.listen(0, '127.0.0.1');
-  [pub, adm, int] = (await Promise.all(apps.map((app) => app.getUrl()))) as [string, string, string];
-  access = accessWith('secret');
-});
-after(async () => {
-  await feed?.stop();
-  for (const app of apps ?? []) await app.close();
-  for (const db of [owner, publicDb, adminDb]) await db?.destroy();
-});
+let access: Client<typeof AccessService>;
+setup(() => { access = accessWith('secret'); });
 
-test('group access is granted and revoked', async () => {
-  const root = await login(adm, 'root@example.com');
+test('group access is granted and revoked', async (t) => {
+  const root = await adminLogin('root@example.com');
   const org = `/v1/organizations/${(await call(adm, root, 'GET', '/v1/me')).organizations[0].id}`;
   const bob = (await call(adm, root, 'POST', `${org}/members`, { email: 'Bob@example.com', password })).id;
   const group = (await call(adm, root, 'POST', `${org}/groups`, { name: 'dev' })).id;
   const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'office', cidr: '10.7.0.9/24' })).id;
-  const token = await login(pub, 'bob@example.com');
+  let token = await login('bob@example.com');
   const join = `/v1/networks/${net}/join`;
 
   await call(pub, token, 'POST', join, { name: 'laptop', public_key: key() }, 404);
@@ -106,7 +58,7 @@ test('group access is granted and revoked', async () => {
   assert.equal((await call(pub, token, 'GET', '/v1/networks'))[0].organization, 'acme');
 
   // Organization owners get no implicit network access.
-  const rootClient = await login(pub, 'root@example.com');
+  const rootClient = await login('root@example.com');
   await call(pub, rootClient, 'POST', join, { name: 'x', public_key: key() }, 404);
   const rootId = (await call(adm, root, 'GET', '/v1/me')).id;
   await call(adm, root, 'PUT', `${org}/network-users/${net}/${rootId}`);
@@ -114,37 +66,37 @@ test('group access is granted and revoked', async () => {
 
   await denied(access.authenticate({ token: rootClient, nodeId: first.id }), Code.PermissionDenied); // someone else's node
 
-  const changes = await watchChanges();
+  const until = await watchChanges(t);
   await call(adm, root, 'DELETE', `${org}/group-members/${group}/${bob}`);
-  await changes.until((c) => c.networkIds.includes(net));
+  await until((c) => c.networkIds.includes(net));
   await denied(access.authenticate({ token, nodeId: first.id }), Code.PermissionDenied);
   assert.deepEqual(await names(net), []);
 
   await call(adm, root, 'PUT', `${org}/group-members/${group}/${bob}`);
-  await changes.until((c) => c.networkIds.includes(net));
+  await until((c) => c.networkIds.includes(net));
   assert.deepEqual(await names(net), ['renamed']);
+  await call(pub, token, 'POST', '/v1/logout');
+  await until((c) => c.closedSessionIds.includes(sessionId));
+  token = await login('bob@example.com');
   await call(adm, root, 'PUT', `/v1/platform/users/${bob}/disabled`);
-  await changes.until((c) => c.networkIds.includes(net));
+  await until((c) => c.networkIds.includes(net));
   assert.deepEqual(await names(net), []);
   await call(pub, token, 'GET', '/v1/me', undefined, 401);
   await denied(access.authenticate({ token, nodeId: first.id }), Code.Unauthenticated);
 
   await call(adm, root, 'DELETE', `/v1/platform/users/${bob}/disabled`);
-  await call(pub, token, 'POST', '/v1/logout');
-  await changes.until((c) => c.closedSessionIds.includes(sessionId));
-  await changes.stop();
   const actions = (await call(adm, root, 'GET', `${org}/audit`)).map((e: any) => e.action);
   assert.ok(actions.includes('group-members.remove'));
 });
 
 test('organizations are isolated', async () => {
-  const root = await login(adm, 'root@example.com');
+  const root = await adminLogin('root@example.com');
   const make = async (name: string) => {
     const org = `/v1/organizations/${(await call(adm, root, 'POST', '/v1/platform/organizations', { name })).id}`;
     const email = `admin@${name}.example`;
     const id = (await call(adm, root, 'POST', `${org}/members`, { email, password, role: 'admin' })).id;
     const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'n', cidr: '10.9.0.0/24' })).id;
-    return { org, id, net, token: await login(adm, email) };
+    return { org, id, net, token: await adminLogin(email) };
   };
   const [a, b] = [await make('aaa'), await make('bbb')];
   await call(adm, a.token, 'GET', `${b.org}/networks`, undefined, 404);
@@ -156,13 +108,13 @@ test('organizations are isolated', async () => {
 });
 
 test('public and admin surfaces are separate', async () => {
-  const [client, admin] = [await login(pub, 'root@example.com'), await login(adm, 'root@example.com')];
+  const [client, admin] = [await login('root@example.com'), await adminLogin('root@example.com')];
   await call(pub, admin, 'GET', '/v1/me', undefined, 401);
   await call(adm, client, 'GET', '/v1/me', undefined, 401);
   await call(pub, client, 'GET', '/v1/platform/organizations', undefined, 404);
   for (const statement of [
     sql`SELECT 1 FROM admin_sessions`, sql`DELETE FROM networks`, sql`INSERT INTO organizations (name) VALUES ('x')`,
-    sql`UPDATE users SET is_platform_admin = true`, sql`INSERT INTO network_users SELECT * FROM network_users`,
+    sql`UPDATE users SET is_platform_admin = true`, sql`SELECT 1 FROM admin_totp`, sql`UPDATE identity_providers SET enabled = true`, sql`INSERT INTO network_users SELECT * FROM network_users`,
   ]) await assert.rejects(statement.execute(publicDb), /permission denied/);
 });
 
@@ -177,18 +129,41 @@ test('sign-in and sign-out', async () => {
   await call(pub, '', 'POST', '/v1/login', { email: 'nobody@example.com', password }, 401);
   await call(pub, '', 'POST', '/v1/login', { email: 1 }, 400);
   await call(pub, '', 'GET', '/v1/me', undefined, 401);
-  const token = await login(pub, 'root@example.com');
+  const token = await login('root@example.com');
   await call(pub, token, 'POST', '/v1/logout');
   await call(pub, token, 'GET', '/v1/me', undefined, 401);
 });
 
+test('a removed device cannot come back with the same key', async () => {
+  const root = await adminLogin('root@example.com');
+  const me = await call(adm, root, 'GET', '/v1/me');
+  const org = `/v1/organizations/${me.organizations[0].id}`;
+  const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'devices', cidr: '10.6.0.0/24' })).id;
+  await call(adm, root, 'PUT', `${org}/network-users/${net}/${me.id}`);
+  const token = await login('root@example.com');
+  const join = (public_key: string, want?: number) => call(pub, token, 'POST', `/v1/networks/${net}/join`, { name: 'laptop', public_key }, want);
+
+  const [lost, kept] = [key(), key()];
+  const { id } = await join(lost);
+  await call(adm, root, 'DELETE', `${org}/nodes/${id}`);
+  await join(lost, 403);
+  await join(kept);
+  const nodes = async () => (await call(adm, root, 'GET', `${org}/nodes`)).filter((n: any) => n.network_id === net);
+  assert.deepEqual((await nodes()).map((n: any) => [n.ip, n.user, n.has_access]), [['10.6.0.1', 'root@example.com', true]]);
+
+  await call(pub, token, 'POST', '/v1/logout', { public_keys: [kept] }); // a device cleans up after itself
+  assert.deepEqual(await nodes(), []);
+  await call(adm, root, 'DELETE', `${org}/networks/${net}`);
+  await call(adm, root, 'DELETE', `${org}/networks/${net}`, undefined, 404);
+});
+
 test('concurrent joins get distinct addresses', async () => {
-  const root = await login(adm, 'root@example.com');
+  const root = await adminLogin('root@example.com');
   const me = await call(adm, root, 'GET', '/v1/me');
   const org = `/v1/organizations/${me.organizations[0].id}`;
   const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'small', cidr: '10.8.0.0/28' })).id;
   await call(adm, root, 'PUT', `${org}/network-users/${net}/${me.id}`);
-  const token = await login(pub, 'root@example.com');
+  const token = await login('root@example.com');
   const join = (want?: number) => call(pub, token, 'POST', `/v1/networks/${net}/join`, { name: 'd', public_key: key() }, want);
   const ips = (await Promise.all(Array.from({ length: 14 }, () => join()))).map((n) => n.ip);
   assert.equal(new Set(ips).size, 14);

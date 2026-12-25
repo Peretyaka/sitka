@@ -1,0 +1,133 @@
+import { useState } from 'react';
+import { Alert, Form } from '@sitka/ui';
+import { DangerButton, Log, Table, useData } from './common';
+import type { SectionProps } from './panel';
+import type { IdentityProvider, LogEntry, PlatformUser } from './types';
+
+export function Organizations({ reloadMe }: SectionProps) {
+  const { data, change, busy, error } = useData<{ organizations: { id: string; name: string }[] }>({ organizations: '/platform/organizations' });
+  return (
+    <>
+      <Alert>{error}</Alert>
+      <Form className="card row" onSubmit={async (values) => {
+        const ok = await change('POST', '/platform/organizations', values);
+        if (ok) reloadMe();
+        return ok;
+      }}>
+        <label>Name<input name="name" maxLength={100} required /></label>
+        <button className="primary" disabled={busy}>Create organization</button>
+      </Form>
+      {data && (
+        <Table head={['Name']} empty="No organizations.">
+          {data.organizations.map((o) => <tr key={o.id}><td>{o.name}</td></tr>)}
+        </Table>
+      )}
+    </>
+  );
+}
+
+export function Users({ me }: SectionProps) {
+  const { data, change, busy, error } = useData<{ users: PlatformUser[] }>({ users: '/platform/users' });
+  const [target, setTarget] = useState<PlatformUser>();
+  const path = (u: PlatformUser, what: string) => `/platform/users/${u.id}/${what}`;
+  return (
+    <>
+      <p className="muted">People are added in the members of an organization.</p>
+      <Alert>{error}</Alert>
+      {target && (
+        <Form className="card row" onSubmit={async ({ password }) => {
+          const ok = await change('PUT', path(target, 'password'), { password });
+          if (ok) setTarget(undefined);
+          return ok;
+        }}>
+          <label>New password for {target.email}<input name="password" type="password" autoComplete="new-password" minLength={10} autoFocus required /></label>
+          <button className="primary" disabled={busy}>Set and sign out everywhere</button>
+          <button type="button" onClick={() => setTarget(undefined)}>Cancel</button>
+        </Form>
+      )}
+      {data && (
+        <Table head={['Email', 'Name', 'Sign-in', '']} empty="No users.">
+          {data.users.map((u) => (
+            <tr key={u.id}>
+              <td>{u.email}{u.is_platform_admin && <span className="muted"> (platform admin)</span>}{u.disabled_at && <span className="muted"> (disabled)</span>}</td>
+              <td>{u.name}</td>
+              <td>{u.has_password ? 'password' : 'services only'}{u.has_mfa && ', two-factor'}</td>
+              <td className="actions">
+                {u.id !== me.id && (
+                  <>
+                    <button disabled={busy} onClick={() => setTarget(u)}>Password</button>
+                    {u.has_mfa && <DangerButton disabled={busy} confirm={`Reset two-factor sign-in of ${u.email}? Make sure it is really them asking.`} onClick={() => change('DELETE', path(u, 'mfa'))}>Reset 2FA</DangerButton>}
+                    <DangerButton disabled={busy} confirm={`Sign ${u.email} out on all devices?`} onClick={() => change('DELETE', path(u, 'sessions'))}>Sign out</DangerButton>
+                    {u.disabled_at
+                      ? <button disabled={busy} onClick={() => change('DELETE', path(u, 'disabled'))}>Enable</button>
+                      : <DangerButton disabled={busy} confirm={`Disable ${u.email}? They lose access to all networks.`} onClick={() => change('PUT', path(u, 'disabled'))}>Disable</DangerButton>}
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </>
+  );
+}
+
+const PRESETS = {
+  google: { label: 'Google', kind: 'oidc', issuer: 'https://accounts.google.com' },
+  github: { label: 'GitHub', kind: 'github', issuer: 'https://github.com' },
+  gitlab: { label: 'GitLab', kind: 'oidc', issuer: 'https://gitlab.com' },
+  microsoft: { label: 'Microsoft Entra ID', kind: 'oidc', issuer: 'https://login.microsoftonline.com/TENANT-ID/v2.0' },
+  oidc: { label: 'Other (OpenID Connect)', kind: 'oidc', issuer: '' },
+} as const;
+
+export function Providers() {
+  const { data, change, busy, error } = useData<{ providers: IdentityProvider[]; settings: { callbacks: string[] } }>({
+    providers: '/platform/providers', settings: '/platform/settings',
+  });
+  const [preset, setPreset] = useState<keyof typeof PRESETS>('google');
+  const { kind, issuer, label } = PRESETS[preset];
+  return (
+    <>
+      <p>Register an application with the service, then add it here. Redirect addresses to allow there:</p>
+      <ul>{data?.settings.callbacks.map((url) => <li key={url}><code>{url}</code></li>)}</ul>
+      <p className="muted">These services confirm who people are, so add only ones you trust. People still have to be added as members first.</p>
+      <Alert>{error}</Alert>
+      <Form className="card row" onSubmit={({ trust_email, ...values }) => change('POST', '/platform/providers', { ...values, kind, trust_email: trust_email === 'on' })}>
+        <label>Service
+          <select value={preset} onChange={(e) => setPreset(e.target.value as keyof typeof PRESETS)}>
+            {Object.entries(PRESETS).map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
+          </select>
+        </label>
+        <label>Button name<input key={`name-${preset}`} name="name" defaultValue={preset === 'oidc' ? '' : label} maxLength={100} required /></label>
+        <label>Address (issuer)<input key={preset} name="issuer" type="url" defaultValue={issuer} required /></label>
+        <label>Client ID<input name="client_id" autoComplete="off" required /></label>
+        <label>Client secret<input name="client_secret" type="password" autoComplete="off" required /></label>
+        {kind === 'oidc' && (
+          <label className="check" title="Needed for services that do not report email_verified, such as Entra ID. Safe only if its users cannot choose their own address.">
+            <input name="trust_email" type="checkbox" /> Trust unverified addresses
+          </label>
+        )}
+        <button className="primary" disabled={busy}>Add service</button>
+      </Form>
+      {data && (
+        <Table head={['Name', 'Address', 'Client ID', 'Unverified addresses', '']} empty="No services. People sign in with passwords.">
+          {data.providers.map((p) => (
+            <tr key={p.id}>
+              <td>{p.name}{!p.enabled && <span className="muted"> (off)</span>}</td><td>{p.issuer}</td><td><code>{p.client_id}</code></td>
+              <td>{p.trust_email ? 'trusted' : 'refused'}</td>
+              <td className="actions">
+                <button disabled={busy} onClick={() => change('PATCH', `/platform/providers/${p.id}`, { enabled: !p.enabled })}>{p.enabled ? 'Turn off' : 'Turn on'}</button>
+                <DangerButton disabled={busy} confirm={`Delete ${p.name}? People without a password will not be able to sign in.`} onClick={() => change('DELETE', `/platform/providers/${p.id}`)}>Delete</DangerButton>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </>
+  );
+}
+
+export function PlatformLog() {
+  const { data, error } = useData<{ log: LogEntry[] }>({ log: '/platform/audit' });
+  return <><Alert>{error}</Alert>{data && <Log entries={data.log} />}</>;
+}

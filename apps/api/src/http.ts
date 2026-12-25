@@ -4,10 +4,12 @@ import {
   type ArgumentsHost, type DynamicModule, type ExceptionFilter, type PipeTransform, type Type,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, RequestHandler, Response } from 'express';
 import { sql } from 'kysely';
 import type { ZodType } from 'zod';
 import { connect, DB, requireEnv, type Db } from './db.js';
+import { securityHeaders } from './web.js';
 
 /** Validates a request body against a schema. */
 export class Validate<T> implements PipeTransform<unknown, T> {
@@ -50,22 +52,40 @@ class HealthController {
 @Module({})
 class ApiModule {}
 
+/** Injection token for the address at which browsers reach this process. */
+export const BASE_URL = Symbol('BASE_URL');
+
+export interface AppOptions {
+  /** Address for links and SSO redirects. Never taken from request headers. */
+  baseUrl?: string;
+  /** Directory with a static web app to serve next to the API. */
+  webRoot?: string;
+  /** Number of reverse proxies in front, which set X-Forwarded-For. */
+  proxies?: number;
+}
+
 /** Builds an app that contains only the given controllers. */
-export async function createApp(db: Db, controllers: Type[]) {
+export async function createApp(db: Db, controllers: Type[], options: AppOptions = {}) {
   const module: DynamicModule = {
     module: ApiModule,
     controllers: [HealthController, ...controllers],
-    providers: [{ provide: DB, useValue: db }],
+    providers: [{ provide: DB, useValue: db }, { provide: BASE_URL, useValue: options.baseUrl?.replace(/\/+$/, '') ?? '' }],
   };
-  const app = await NestFactory.create(module, { logger: ['error', 'warn'] });
+  const app = await NestFactory.create<NestExpressApplication>(module, { logger: ['error', 'warn'] });
+  app.set('trust proxy', options.proxies ?? 0);
+  app.disable('x-powered-by');
+  app.use(await securityHeaders(options.webRoot));
+  if (options.webRoot) app.useStaticAssets(options.webRoot);
   app.useGlobalFilters(new ErrorFilter());
   return app;
 }
 
 /** Runs an API process. `middleware` may add handlers that are not Nest controllers. */
-export async function serve(name: string, controllers: Type[], middleware?: (db: Db) => RequestHandler) {
+export async function serve(name: string, controllers: Type[], baseUrl?: string, middleware?: (db: Db) => RequestHandler) {
   const db = connect(requireEnv('DATABASE_URL'));
-  const app = await createApp(db, controllers);
+  const app = await createApp(db, controllers, {
+    baseUrl, webRoot: process.env.WEB_ROOT, proxies: Number(process.env.PROXIES ?? 0),
+  });
   if (middleware) app.use(middleware(db));
   app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? 3000);

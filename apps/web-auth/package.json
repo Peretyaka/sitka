@@ -1,0 +1,20 @@
+{
+  "name": "@sitka/web-auth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && next build",
+    "test": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sitka/ui": "workspace:*",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "typescript": "^7.1.2"
+  }
+}

@@ -41,6 +41,9 @@ services:
     command: [node, dist/src/main-public.js]
     environment:
       DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://sitka_public:${PUBLIC_DB_PASSWORD:-}@db/sitka}
+      BASE_URL: &public-url ${PUBLIC_URL:-http://localhost:8420}
+      WEB_ROOT: web/auth
+      PROXIES: 1
 
   # Внутрішній API для coordinator. Назовні не публікується.
   api-internal:
@@ -81,6 +84,9 @@ services:
     command: [node, dist/src/main-admin.js]
     environment:
       DATABASE_URL: ${ADMIN_DATABASE_URL:-postgres://sitka_admin:${ADMIN_DB_PASSWORD:-}@db/sitka}
+      BASE_URL: ${ADMIN_URL:-http://localhost:8421}
+      PUBLIC_URL: *public-url
+      WEB_ROOT: web/admin
     ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
 
 volumes:

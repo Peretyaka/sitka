@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 dc() { docker compose "$@"; }
 finish() {
   code=$?
+  rm -f "$JAR" "$SIGNIN"
   [ $code = 0 ] || dc logs --tail 20 alice bob carol coordinator api-internal proxy || true
   [ -z "${KEEP:-}" ] || exit $code # KEEP=1 leaves the containers for debugging
   dc down -t 2 >/dev/null 2>&1 || true
@@ -17,16 +18,19 @@ retry() { for _ in $(seq 40); do "$@" >/dev/null 2>&1 && return; sleep 1; done; 
 on() { local node=$1; shift; dc exec -T "$node" "$@"; }
 sitka() { local node=$1; shift; on "$node" /sitka/sitka "$@"; }
 
+JAR=$(mktemp) SIGNIN=$(mktemp)
 PASS=correct-horse
 ADMIN=http://127.0.0.1:18421
-api() { curl -fsS -X "$1" "$ADMIN/v1$2" -H "authorization: Bearer ${TOKEN:-}" -H 'content-type: application/json' ${3:+-d "$3"}; }
+api() { curl -fsS -X "$1" "$ADMIN/v1$2" -b "$JAR" -c "$JAR" -H 'content-type: application/json' ${3:+-d "$3"}; }
 
 step "start"
 dc up -d 2>/dev/null
 retry curl -fsS "$ADMIN/healthz"
 retry on alice wget -qO- http://sitka.test/healthz
 printf '%s\n' "$PASS" | dc run -T --rm --no-deps migrate node dist/src/cli.js create-admin root@example.com first >/dev/null 2>&1
-TOKEN=$(api POST /login "{\"email\":\"root@example.com\",\"password\":\"$PASS\"}" | jq -r .token)
+api POST /login "{\"email\":\"root@example.com\",\"password\":\"$PASS\"}" >/dev/null
+SECRET=$(api POST /mfa/setup | jq -r .secret)
+api POST /mfa/verify "{\"code\":\"$(python3 totp.py "$SECRET")\"}" >/dev/null
 ORG1=$(api GET /me | jq -r '.organizations[0].id')
 ORG2=$(api POST /platform/organizations '{"name":"second"}' | jq -r .id)
 grant() { # org network email -> user id
@@ -42,7 +46,14 @@ grant "$ORG2" "$NET2" alice@work.example >/dev/null
 
 step "sign in and connect"
 login() { printf '%s\n' "$PASS" | sitka "$1" login http://sitka.test "$2"; }
-login bob bob@example.com; login carol carol@example.com
+sitka bob login http://sitka.test >"$SIGNIN" & signin=$! # in a browser
+code() { grep -o 'code=[A-Z-]*' "$SIGNIN"; }
+retry code
+on alice wget -qO- http://sitka.test/ | grep -q '<script' || die "the sign-in page is not served"
+on alice wget -qO- --header 'content-type: application/json' --post-data "{\"email\":\"bob@example.com\",\"password\":\"$PASS\"}" \
+  "http://sitka.test/v1/device/$(code | cut -d= -f2)/approve" >/dev/null
+wait $signin; sitka bob accounts | grep -q bob@example.com || die "browser sign-in failed"
+login carol carol@example.com
 login alice alice@home.example; login alice alice@work.example
 sitka bob up office; sitka carol up office
 if sitka alice up office 2>/dev/null; then die "an ambiguous name was accepted"; fi
@@ -109,4 +120,12 @@ sitka alice down second/office
 if on alice ip route | grep -q 100.64; then die "route is still there"; fi
 sitka alice logout http://sitka.test alice@work.example
 sitka alice accounts | grep -q work.example && die "account is still there"
+api GET "/organizations/$ORG2/nodes" | jq -e 'all(.user != "alice@work.example")' >/dev/null || die "logout left the node behind"
+
+step "a removed device stays out"
+id=$(api GET "/organizations/$ORG2/nodes" | jq -r '.[] | select(.name == "carol") | .id')
+api DELETE "/organizations/$ORG2/nodes/$id" >/dev/null
+removed() { sitka carol status | grep -q 'removed by an administrator'; }
+retry removed
+api GET "/organizations/$ORG2/nodes" | jq -e 'length == 0' >/dev/null || die "the device came back"
 echo "PASS in ${SECONDS}s"

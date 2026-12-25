@@ -18,7 +18,8 @@ import (
 )
 
 const usage = `usage:
-  sitka login SERVER EMAIL      sign in; repeat to add more accounts
+  sitka login SERVER            sign in with a browser; repeat to add more accounts
+  sitka login SERVER EMAIL      sign in with a password
   sitka logout SERVER EMAIL     sign out of one account
   sitka accounts                list signed-in accounts
   sitka networks                list networks across all accounts
@@ -50,6 +51,17 @@ func run(ctx context.Context, args []string) error {
 	defer tw.Flush()
 
 	switch n := len(args) - 1; {
+	case args[0] == "login" && n == 1:
+		var s client.SignIn
+		if err := daemon.Call(ctx, socket, "signin", daemon.Request{Server: args[1]}, &s); err != nil {
+			return err
+		}
+		fmt.Printf("Open this address in a browser on any device:\n\n  %s\n\nThe page must show the code %s.\n", s.URL, s.Code)
+		var a client.Account
+		if err := daemon.Call(ctx, socket, "signin-wait", daemon.Request{Server: s.Server, Secret: s.Secret}, &a); err != nil {
+			return err
+		}
+		fmt.Printf("signed in to %s as %s\n", a.Server, a.Email)
 	case args[0] == "login" && n == 2:
 		password, err := readPassword()
 		if err != nil {

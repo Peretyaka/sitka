@@ -133,20 +133,71 @@ func (a Account) call(ctx context.Context, method, path string, in, out any) err
 	return json.Unmarshal(data, out)
 }
 
-// Login signs in to a server given by its normalized address.
-func Login(ctx context.Context, server, email, password string) (Account, error) {
-	var out struct {
-		Token string
-		User  struct{ Email string }
-	}
-	a := Account{Server: server}
-	err := a.call(ctx, "POST", "/v1/login", map[string]string{"email": email, "password": password}, &out)
-	a.Email, a.Token = out.User.Email, out.Token
-	return a, err
+// signedIn is the server's answer to a completed sign-in.
+type signedIn struct {
+	Token string
+	User  struct{ Email string }
 }
 
-func (a Account) Logout(ctx context.Context) error {
-	return a.call(ctx, "POST", "/v1/logout", nil, nil)
+func (s signedIn) account(server string) Account {
+	return Account{Server: server, Email: s.User.Email, Token: s.Token}
+}
+
+// Login signs in with a password. The server address must be normalized.
+func Login(ctx context.Context, server, email, password string) (Account, error) {
+	var out signedIn
+	err := Account{Server: server}.call(ctx, "POST", "/v1/login", map[string]string{"email": email, "password": password}, &out)
+	return out.account(server), err
+}
+
+// SignIn is a sign-in that a person approves in a browser at URL, where they
+// should see the same code.
+type SignIn struct {
+	Server    string `json:"server"`
+	URL       string `json:"url"`
+	Code      string `json:"code"`
+	Secret    string `json:"secret"`
+	ExpiresIn int    `json:"expires_in"` // seconds
+}
+
+// StartSignIn begins a sign-in for a device with the given name.
+func StartSignIn(ctx context.Context, server, device string) (SignIn, error) {
+	var s SignIn
+	if err := (Account{Server: server}).call(ctx, "POST", "/v1/device", map[string]string{"name": device}, &s); err != nil {
+		return s, err
+	}
+	s.Server = server
+	// The address is shown to the user and may be opened for them.
+	if u, err := url.Parse(s.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" {
+		return s, errors.New("the server returned an invalid sign-in address")
+	}
+	return s, nil
+}
+
+var pollInterval = 2 * time.Second
+
+// Wait returns the account once the sign-in is approved.
+func (s SignIn) Wait(ctx context.Context) (Account, error) {
+	for {
+		var out signedIn
+		err := Account{Server: s.Server}.call(ctx, "POST", "/v1/device/token", map[string]string{"secret": s.Secret}, &out)
+		if err == nil && out.Token != "" {
+			return out.account(s.Server), nil
+		}
+		if Denied(err) {
+			return Account{}, err // expired; other errors are temporary
+		}
+		select {
+		case <-ctx.Done():
+			return Account{}, ctx.Err()
+		case <-time.After(pollInterval):
+		}
+	}
+}
+
+// Logout ends the session and removes the nodes with the given public keys.
+func (a Account) Logout(ctx context.Context, publicKeys []string) error {
+	return a.call(ctx, "POST", "/v1/logout", map[string][]string{"public_keys": publicKeys}, nil)
 }
 
 func (a Account) Networks(ctx context.Context) (n []Network, err error) {

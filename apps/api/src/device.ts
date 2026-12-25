@@ -1,0 +1,112 @@
+import { randomBytes, randomInt } from 'node:crypto';
+import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+import { checkCredentials, credentials, findUser, hashToken, openSession, type User } from './auth.js';
+import { DB, type Db } from './db.js';
+import { BASE_URL, Validate } from './http.js';
+import { clientKey, limited } from './limit.js';
+import { beginSso, finishSso, listProviders, SsoError } from './sso.js';
+
+const TTL_MS = 10 * 60_000;
+const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels: codes do not form words
+
+const startInput = z.object({ name: z.string().trim().min(1).max(100) });
+const tokenInput = z.object({ secret: z.string().max(100) });
+const ssoInput = z.object({ provider: z.uuid() });
+
+const newCode = () => Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+const normalize = (code: string) => code.toUpperCase().replace(/[^A-Z]/g, '');
+const show = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+/**
+ * Sign-in for clients: the device shows a link, a person approves it in a browser
+ * with a password or SSO, and the device picks up its session.
+ */
+@Controller('v1')
+export class DeviceController {
+  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URL) private readonly baseUrl: string) {}
+
+  @Post('device') @HttpCode(200)
+  async start(@Req() req: Request, @Body(new Validate(startInput)) input: z.infer<typeof startInput>) {
+    await this.count(req);
+    const [secret, code] = [randomBytes(32).toString('base64url'), newCode()];
+    await this.db.deleteFrom('device_signins').where('expires_at', '<', new Date()).execute();
+    await this.db.insertInto('device_signins').values({
+      secret_hash: hashToken(secret), user_code: code, device_name: input.name, user_id: null, expires_at: new Date(Date.now() + TTL_MS),
+    }).execute();
+    return { secret, code: show(code), url: `${this.baseUrl}/?code=${show(code)}`, expires_in: TTL_MS / 1000 };
+  }
+
+  /** Polled by the device until a person approves the request. */
+  @Post('device/token') @HttpCode(200)
+  async token(@Body(new Validate(tokenInput)) input: z.infer<typeof tokenInput>) {
+    const hash = hashToken(input.secret);
+    const waiting = await this.db.selectFrom('device_signins').select('user_id')
+      .where('secret_hash', '=', hash).where('expires_at', '>', new Date()).executeTakeFirst();
+    if (waiting && !waiting.user_id) return { pending: true };
+    const done = waiting && await this.db.deleteFrom('device_signins').where('secret_hash', '=', hash)
+      .returning('user_id').executeTakeFirst();
+    const user = done?.user_id && await findUser(this.db, { id: done.user_id });
+    if (!user) throw new NotFoundException('the sign-in request has expired');
+    return { token: await openSession(this.db, user), user };
+  }
+
+  @Get('device/:code')
+  async show(@Req() req: Request, @Param('code') code: string) {
+    return limited(this.db, 'public', { [`code:${clientKey(req.ip)}`]: 30 }, async () => {
+      const row = await this.pending(code);
+      return { code: show(row.user_code), name: row.device_name, providers: await listProviders(this.db) };
+    });
+  }
+
+  @Post('device/:code/approve') @HttpCode(200)
+  async approve(@Req() req: Request, @Param('code') code: string, @Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
+    await this.pending(code);
+    const user = await checkCredentials(this.db, 'public', req, input);
+    if (!await this.confirm(normalize(code), user)) throw new NotFoundException('the sign-in request has expired');
+    return {};
+  }
+
+  @Post('device/:code/sso') @HttpCode(200)
+  async sso(
+    @Req() req: Request, @Res({ passthrough: true }) res: Response,
+    @Param('code') code: string, @Body(new Validate(ssoInput)) input: z.infer<typeof ssoInput>,
+  ) {
+    await this.count(req);
+    const row = await this.pending(code);
+    return beginSso(this.db, 'public', this.baseUrl, res, input.provider, row.user_code);
+  }
+
+  @Get('sso/callback')
+  async callback(@Req() req: Request, @Res() res: Response) {
+    try {
+      const { user, userCode } = await finishSso(this.db, 'public', this.baseUrl, req, res);
+      if (!await this.confirm(userCode ?? '', user)) throw new SsoError('expired');
+      res.redirect(`${this.baseUrl}/?done=1`);
+    } catch (error) {
+      if (!(error instanceof SsoError)) throw error;
+      res.redirect(`${this.baseUrl}/?error=${error.reason}`);
+    }
+  }
+
+  /** Bounds requests that cost us a row or an outgoing connection, successful or not. */
+  private count(req: Request) {
+    return limited(this.db, 'public', { [`start:${clientKey(req.ip)}`]: 100 }, async () => {}, false);
+  }
+
+  private async pending(code: string) {
+    const row = await this.db.selectFrom('device_signins').select(['user_code', 'device_name'])
+      .where('user_code', '=', normalize(code)).where('user_id', 'is', null).where('expires_at', '>', new Date())
+      .executeTakeFirst();
+    if (!row) throw new NotFoundException('the sign-in request has expired');
+    return row;
+  }
+
+  private async confirm(code: string, user: User) {
+    const row = await this.db.updateTable('device_signins').set({ user_id: user.id })
+      .where('user_code', '=', code).where('user_id', 'is', null).where('expires_at', '>', new Date())
+      .returning('user_code').executeTakeFirst();
+    return row !== undefined;
+  }
+}

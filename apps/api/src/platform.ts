@@ -1,0 +1,163 @@
+import {
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Inject, Injectable,
+  NotFoundException, Param, Patch, Post, Put, UseGuards, type CanActivate, type ExecutionContext,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { audit } from './audit.js';
+import { AdminGuard, CurrentUser, hashPassword, newPassword, type User } from './auth.js';
+import { DB, type Db } from './db.js';
+import { BASE_URL, Validate } from './http.js';
+import { configure, issuerUrl } from './sso.js';
+
+const name = z.string().trim().min(1).max(100);
+const orgInput = z.object({ name });
+const passwordInput = z.object({ password: newPassword });
+const providerInput = z.object({
+  kind: z.enum(['oidc', 'github']), name, issuer: issuerUrl,
+  client_id: z.string().trim().min(1).max(500), client_secret: z.string().trim().min(1).max(2000),
+  trust_email: z.boolean().default(false),
+});
+// The kind and issuer are fixed: known identities belong to them.
+const providerPatch = z.object({
+  name, client_id: providerInput.shape.client_id, client_secret: providerInput.shape.client_secret,
+  trust_email: z.boolean(), enabled: z.boolean(),
+}).partial().refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
+
+const PROVIDER = ['id', 'kind', 'name', 'issuer', 'client_id', 'trust_email', 'enabled'] as const; // never the secret
+
+@Injectable()
+class PlatformGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    if (!context.switchToHttp().getRequest<{ user: User }>().user.is_platform_admin) throw new ForbiddenException('platform admin only');
+    return true;
+  }
+}
+
+/** Operations on the whole installation. Gives no access inside organizations. */
+@Controller('v1/platform')
+@UseGuards(AdminGuard, PlatformGuard)
+export class PlatformController {
+  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URL) private readonly baseUrl: string) {}
+
+  @Get('organizations') organizations() {
+    return this.db.selectFrom('organizations').selectAll().orderBy('name').execute();
+  }
+
+  @Post('organizations')
+  createOrganization(@CurrentUser() user: User, @Body(new Validate(orgInput)) input: z.infer<typeof orgInput>) {
+    return this.db.transaction().execute(async (tx) => {
+      const org = await tx.insertInto('organizations').values(input).returningAll().executeTakeFirstOrThrow();
+      await tx.insertInto('organization_members')
+        .values({ organization_id: org.id, user_id: user.id, role: 'owner' }).execute();
+      await audit(tx, user, org.id, 'organization.create', org);
+      return org;
+    });
+  }
+
+  @Get('users') users() {
+    return this.db.selectFrom('users').leftJoin('admin_totp', 'admin_totp.user_id', 'users.id')
+      .select(['users.id', 'users.email', 'users.name', 'users.is_platform_admin', 'users.disabled_at'])
+      .select((eb) => [
+        eb('users.password_hash', 'is not', null).as('has_password'),
+        eb.fn.coalesce('admin_totp.confirmed', eb.lit(false)).as('has_mfa'),
+      ]).orderBy('users.email').execute();
+  }
+
+  /** Changes another user's account and records it. `change` reports whether the user exists. */
+  private async onUser(actor: User, id: string, action: string, change: (tx: Db) => Promise<unknown>) {
+    if (id === actor.id) throw new ConflictException('cannot change your own account');
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.selectFrom('users').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await change(tx);
+      await audit(tx, actor, null, action, { user_id: id });
+    });
+    return {};
+  }
+
+  private async signOut(tx: Db, id: string) {
+    await tx.deleteFrom('sessions').where('user_id', '=', id).execute();
+    await tx.deleteFrom('admin_sessions').where('user_id', '=', id).execute();
+  }
+
+  @Put('users/:id/disabled') disable(@CurrentUser() actor: User, @Param('id') id: string) {
+    return this.onUser(actor, id, 'user.disable', async (tx) => {
+      await tx.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', id).execute();
+      await this.signOut(tx, id);
+    });
+  }
+
+  @Delete('users/:id/disabled') enable(@CurrentUser() actor: User, @Param('id') id: string) {
+    return this.onUser(actor, id, 'user.enable', (tx) =>
+      tx.updateTable('users').set({ disabled_at: null }).where('id', '=', id).execute());
+  }
+
+  /** Signs the user out on every device, e.g. when one is lost. */
+  @Delete('users/:id/sessions') endSessions(@CurrentUser() actor: User, @Param('id') id: string) {
+    return this.onUser(actor, id, 'user.sign_out', (tx) => this.signOut(tx, id));
+  }
+
+  @Delete('users/:id/mfa') resetMfa(@CurrentUser() actor: User, @Param('id') id: string) {
+    return this.onUser(actor, id, 'user.mfa_reset', async (tx) => {
+      await tx.deleteFrom('admin_totp').where('user_id', '=', id).execute();
+      await tx.deleteFrom('admin_sessions').where('user_id', '=', id).execute();
+    });
+  }
+
+  @Put('users/:id/password')
+  async setPassword(@CurrentUser() actor: User, @Param('id') id: string, @Body(new Validate(passwordInput)) input: z.infer<typeof passwordInput>) {
+    const password_hash = await hashPassword(input.password);
+    return this.onUser(actor, id, 'user.password_set', async (tx) => {
+      await tx.updateTable('users').set({ password_hash }).where('id', '=', id).execute();
+      await this.signOut(tx, id);
+    });
+  }
+
+  @Get('providers') async providers() {
+    return this.db.selectFrom('identity_providers').select(PROVIDER).orderBy('name').execute();
+  }
+
+  @Post('providers')
+  async createProvider(@CurrentUser() user: User, @Body(new Validate(providerInput)) input: z.infer<typeof providerInput>) {
+    await configure(input).catch((error: Error) => {
+      throw new BadRequestException(`cannot read the provider's settings from ${input.issuer}: ${error.message}`);
+    });
+    return this.db.transaction().execute(async (tx) => {
+      const provider = await tx.insertInto('identity_providers').values(input).returning(PROVIDER).executeTakeFirstOrThrow();
+      await audit(tx, user, null, 'provider.create', provider);
+      return provider;
+    });
+  }
+
+  @Patch('providers/:id')
+  updateProvider(@CurrentUser() user: User, @Param('id') id: string, @Body(new Validate(providerPatch)) input: z.infer<typeof providerPatch>) {
+    return this.db.transaction().execute(async (tx) => {
+      const provider = await tx.updateTable('identity_providers').set(input).where('id', '=', id).returning(PROVIDER).executeTakeFirst();
+      if (!provider) throw new NotFoundException('not found');
+      await audit(tx, user, null, 'provider.update', { ...provider, secret_changed: input.client_secret !== undefined });
+      return provider;
+    });
+  }
+
+  @Delete('providers/:id')
+  async deleteProvider(@CurrentUser() user: User, @Param('id') id: string) {
+    await this.db.transaction().execute(async (tx) => {
+      const provider = await tx.deleteFrom('identity_providers').where('id', '=', id).returning(PROVIDER).executeTakeFirst();
+      if (!provider) throw new NotFoundException('not found');
+      await audit(tx, user, null, 'provider.delete', provider);
+    });
+    return {};
+  }
+
+  /** Actions on the installation itself; organizations have their own logs. */
+  @Get('audit') auditLog() {
+    return this.db.selectFrom('audit_log').leftJoin('users', 'users.id', 'actor_id')
+      .select(['audit_log.id', 'at', 'users.email as actor', 'action', 'details'])
+      .where('organization_id', 'is', null).orderBy('audit_log.id', 'desc').limit(200).execute();
+  }
+
+  /** Redirect addresses to register with a provider: for clients and for this panel. */
+  @Get('settings') settings() {
+    return { callbacks: [process.env.PUBLIC_URL, this.baseUrl].filter(Boolean).map((url) => `${url}/v1/sso/callback`) };
+  }
+}
