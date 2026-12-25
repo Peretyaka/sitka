@@ -27,6 +27,7 @@ proto: dev
 e2e: cli
 	docker build -q -f apps/api/Dockerfile -t sitka-api:dev .
 	docker build -q -f core/Dockerfile -t sitka-coordinator:dev .
+	docker build -q -f core/Dockerfile --target node -t sitka-node:dev .
 	./test/e2e/run.sh
 
 cli: dev

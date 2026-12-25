@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
 import type { Request, Response } from 'express';
+import { sql } from 'kysely';
 import { z } from 'zod';
 import { DB, type Db } from './db.js';
 import { clientKey, limited, type Contour } from './limit.js';
@@ -65,8 +66,22 @@ export async function openAdminSession(db: Db, user: User, res: Response, secure
   res.cookie(ADMIN_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', maxAge: ADMIN_TTL_MS });
 }
 
-type SignedInRequest = Request & { user?: User; sessionHash?: Buffer };
+/** A server connected with an enrollment key instead of a person's account. */
+export interface Machine { key_id: string; network_id: string; email: string; reusable: boolean; expires_at: Date }
+export type Principal = User | Machine;
+export const isMachine = (p: Principal): p is Machine => 'key_id' in p;
 
+/** `email` stands in for an address, so clients can tell their accounts apart. */
+export const findMachine = (db: Db, tokenHash: Buffer): Promise<Machine | undefined> =>
+  db.selectFrom('enrollment_keys').innerJoin('networks', 'networks.id', 'enrollment_keys.network_id')
+    .innerJoin('organizations', 'organizations.id', 'networks.organization_id')
+    .select(['enrollment_keys.id as key_id', 'network_id', 'reusable', 'expires_at'])
+    .select(sql<string>`'key:' || organizations.name || '/' || networks.name || '/' || enrollment_keys.name`.as('email'))
+    .where('token_hash', '=', tokenHash).executeTakeFirst();
+
+type SignedInRequest = Request & { user?: Principal; sessionHash?: Buffer };
+
+/** Accepts a client session or an enrollment key. */
 @Injectable()
 export class ClientGuard implements CanActivate {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -75,7 +90,7 @@ export class ClientGuard implements CanActivate {
     req.sessionHash = hashToken(bearer(req));
     req.user = await this.db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id').select(USER)
       .where('token_hash', '=', req.sessionHash).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
-      .executeTakeFirst();
+      .executeTakeFirst() ?? await findMachine(this.db, req.sessionHash);
     if (!req.user) throw new UnauthorizedException('not signed in');
     return true;
   }

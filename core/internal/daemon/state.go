@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"sitka/internal/client"
 )
@@ -57,7 +58,7 @@ func (s *state) save(path string) error {
 }
 
 func (s *state) account(server, email string) (client.Account, bool) {
-	i := slices.IndexFunc(s.Accounts, func(a client.Account) bool { return a.Server == server && a.Email == email })
+	i := slices.IndexFunc(s.Accounts, func(a client.Account) bool { return a.Server == server && strings.EqualFold(a.Email, email) })
 	if i < 0 {
 		return client.Account{}, false
 	}

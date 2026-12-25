@@ -5,7 +5,7 @@ import { createConnectTransport } from '@connectrpc/connect-node';
 import { sql } from 'kysely';
 import { AccessService, type WatchChangesResponse } from '../src/gen/sitka/v1/coordinator_pb.js';
 import { freeIp, parseCidr } from '../src/ip.js';
-import { adm, adminLogin, call, int, key, login, password, pub, publicDb, setup } from './helpers.js';
+import { adm, adminLogin, call, int, key, login, owner, password, pub, publicDb, setup } from './helpers.js';
 
 const accessWith = (secret: string) => createClient(AccessService, createConnectTransport({
   baseUrl: int, httpVersion: '1.1',
@@ -155,6 +155,48 @@ test('a removed device cannot come back with the same key', async () => {
   assert.deepEqual(await nodes(), []);
   await call(adm, root, 'DELETE', `${org}/networks/${net}`);
   await call(adm, root, 'DELETE', `${org}/networks/${net}`, undefined, 404);
+});
+
+test('servers connect with enrollment keys', async (t) => {
+  const root = await adminLogin('root@example.com');
+  const me = await call(adm, root, 'GET', '/v1/me');
+  const org = `/v1/organizations/${me.organizations[0].id}`;
+  const network = async (name: string) => (await call(adm, root, 'POST', `${org}/networks`, { name, cidr: '10.5.0.0/24' })).id;
+  const [net, other] = [await network('servers'), await network('other')];
+  const create = (body: object) => call(adm, root, 'POST', `${org}/keys`, { network_id: net, ...body });
+  const join = (token: string, public_key: string, want?: number, id = net) =>
+    call(pub, token, 'POST', `/v1/networks/${id}/join`, { name: 'srv', public_key }, want);
+
+  const once = await create({ name: 'db' });
+  assert.deepEqual(await call(pub, once.key, 'GET', '/v1/me'), { email: `key:${me.organizations[0].name}/servers/db` });
+  assert.deepEqual((await call(pub, once.key, 'GET', '/v1/networks')).map((n: any) => n.id), [net]);
+  const k = key();
+  const node = await join(once.key, k);
+  await owner.updateTable('enrollment_keys').set({ expires_at: new Date(0) }).execute();
+  assert.equal((await join(once.key, k)).id, node.id); // a registered server keeps working
+  await join(once.key, key(), 403);
+  await join(once.key, key(), 404, other);
+
+  const many = await create({ name: 'ci', reusable: true });
+  await join(many.key, k, 409); // someone else's node
+  await join(many.key, key());
+  await join(many.key, key());
+  const single = await create({ name: 'web' });
+  await join(single.key, key());
+  await join(single.key, key(), 403);
+
+  assert.equal((await access.authenticate({ token: once.key, nodeId: node.id })).networkId, net);
+  await denied(access.authenticate({ token: many.key, nodeId: node.id }), Code.PermissionDenied);
+  assert.equal((await names(net)).length, 4);
+  const listed = await call(adm, root, 'GET', `${org}/keys`);
+  assert.ok(!JSON.stringify(listed).includes('ske_') && listed.length === 3);
+
+  const until = await watchChanges(t);
+  await call(adm, root, 'DELETE', `${org}/keys/${once.id}`);
+  await until((c) => c.networkIds.includes(net));
+  assert.equal((await names(net)).length, 3);
+  await denied(access.authenticate({ token: once.key, nodeId: node.id }), Code.Unauthenticated);
+  await call(adm, once.key, 'GET', '/v1/me', undefined, 401);
 });
 
 test('concurrent joins get distinct addresses', async () => {

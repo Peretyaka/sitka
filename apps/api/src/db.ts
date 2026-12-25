@@ -36,6 +36,10 @@ export interface Database {
   group_members: { organization_id: string; group_id: string; user_id: string };
   network_users: { organization_id: string; network_id: string; user_id: string };
   network_groups: { organization_id: string; network_id: string; group_id: string };
+  enrollment_keys: {
+    id: Generated<string>; organization_id: string; network_id: string; name: string; token_hash: Buffer;
+    reusable: boolean; expires_at: Date; used_at: Date | null;
+  };
   nodes: {
     id: Generated<string>; organization_id: string; network_id: string; user_id: string | null;
     enrollment_key_id: string | null; name: string; public_key: string; ip: string;

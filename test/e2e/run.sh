@@ -8,7 +8,7 @@ finish() {
   rm -f "$JAR" "$SIGNIN"
   [ $code = 0 ] || dc logs --tail 20 alice bob carol coordinator api-internal proxy || true
   [ -z "${KEEP:-}" ] || exit $code # KEEP=1 leaves the containers for debugging
-  dc down -t 2 >/dev/null 2>&1 || true
+  dc --profile admin-vpn down -t 2 >/dev/null 2>&1 || true
   exit $code
 }
 trap finish EXIT
@@ -41,7 +41,7 @@ NET1=$(api POST "/organizations/$ORG1/networks" '{"name":"office","cidr":"10.7.0
 NET2=$(api POST "/organizations/$ORG2/networks" '{"name":"office","cidr":"10.7.0.0/24"}' | jq -r .id)
 BOB=$(grant "$ORG1" "$NET1" bob@example.com)
 grant "$ORG2" "$NET2" carol@example.com >/dev/null
-grant "$ORG1" "$NET1" alice@home.example >/dev/null
+ALICE=$(grant "$ORG1" "$NET1" alice@home.example)
 grant "$ORG2" "$NET2" alice@work.example >/dev/null
 
 step "sign in and connect"
@@ -112,6 +112,22 @@ start=$(date +%s%N); retry gone; echo "cut after about $((($(date +%s%N) - start
 no_iface() { ! on bob ip route | grep -q sitka0; }
 retry no_iface
 on alice ping -c1 -W1 100.64.0.1 >/dev/null || die "the other network was affected"
+
+step "the admin panel is reachable through its own network"
+MGMT=$(api POST "/organizations/$ORG1/networks" '{"name":"management","cidr":"10.255.0.0/24"}' | jq -r .id)
+api PUT "/organizations/$ORG1/network-users/$MGMT/$ALICE" >/dev/null
+KEYS=$(api POST "/organizations/$ORG1/keys" "{\"name\":\"admin\",\"network_id\":\"$MGMT\"}")
+KEY=$(jq -r .key <<<"$KEYS") dc --profile admin-vpn up -d --no-deps admin-vpn 2>/dev/null
+node_up() { api GET "/organizations/$ORG1/nodes" | jq -e 'any(.key == "admin")'; }
+retry node_up
+sitka alice up first/management
+retry on alice wget -qO- http://10.255.0.1/healthz
+on alice wget -qO- http://10.255.0.1/ | grep -q 'Sitka admin' || die "the admin panel is not served"
+GATE=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(dc --profile admin-vpn ps -q admin-vpn)")
+if on router-a wget -T 3 -qO- "http://$GATE/healthz" 2>/dev/null; then die "the panel is reachable outside the VPN"; fi
+api DELETE "/organizations/$ORG1/keys/$(jq -r .id <<<"$KEYS")" >/dev/null
+closed() { ! on alice wget -T 1 -qO- http://10.255.0.1/healthz; }
+retry closed
 
 step "down and logout"
 start=$SECONDS

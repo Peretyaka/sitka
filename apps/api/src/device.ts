@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { checkCredentials, credentials, findUser, hashToken, openSession, type User } from './auth.js';
 import { DB, type Db } from './db.js';
-import { BASE_URL, Validate } from './http.js';
+import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
 import { beginSso, finishSso, listProviders, SsoError } from './sso.js';
 
@@ -25,7 +25,7 @@ const show = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
  */
 @Controller('v1')
 export class DeviceController {
-  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URL) private readonly baseUrl: string) {}
+  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URLS) private readonly baseUrls: BaseUrls) {}
 
   @Post('device') @HttpCode(200)
   async start(@Req() req: Request, @Body(new Validate(startInput)) input: z.infer<typeof startInput>) {
@@ -35,7 +35,7 @@ export class DeviceController {
     await this.db.insertInto('device_signins').values({
       secret_hash: hashToken(secret), user_code: code, device_name: input.name, user_id: null, expires_at: new Date(Date.now() + TTL_MS),
     }).execute();
-    return { secret, code: show(code), url: `${this.baseUrl}/?code=${show(code)}`, expires_in: TTL_MS / 1000 };
+    return { secret, code: show(code), url: `${this.baseUrls.of(req)}/?code=${show(code)}`, expires_in: TTL_MS / 1000 };
   }
 
   /** Polled by the device until a person approves the request. */
@@ -75,18 +75,18 @@ export class DeviceController {
   ) {
     await this.count(req);
     const row = await this.pending(code);
-    return beginSso(this.db, 'public', this.baseUrl, res, input.provider, row.user_code);
+    return beginSso(this.db, 'public', this.baseUrls.of(req), res, input.provider, row.user_code);
   }
 
   @Get('sso/callback')
   async callback(@Req() req: Request, @Res() res: Response) {
     try {
-      const { user, userCode } = await finishSso(this.db, 'public', this.baseUrl, req, res);
+      const { user, userCode } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res);
       if (!await this.confirm(userCode ?? '', user)) throw new SsoError('expired');
-      res.redirect(`${this.baseUrl}/?done=1`);
+      res.redirect(`${this.baseUrls.of(req)}/?done=1`);
     } catch (error) {
       if (!(error instanceof SsoError)) throw error;
-      res.redirect(`${this.baseUrl}/?error=${error.reason}`);
+      res.redirect(`${this.baseUrls.of(req)}/?error=${error.reason}`);
     }
   }
 

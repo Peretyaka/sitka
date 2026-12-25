@@ -6,11 +6,12 @@ import { expressConnectMiddleware } from '@connectrpc/connect-express';
 import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import pg from 'pg';
-import { hashToken } from './auth.js';
+import { findMachine, hashToken } from './auth.js';
 import type { Db } from './db.js';
 import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
 
 const HEARTBEAT_MS = 15_000;
+const MACHINE_TTL_MS = 7 * 24 * 3600_000; // then the stream is reopened
 
 interface Change { all?: true; network?: string; session?: string }
 
@@ -104,13 +105,17 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
       .select(['sessions.user_id', 'sessions.expires_at'])
       .where('token_hash', '=', hash).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
       .executeTakeFirst();
-    if (!session) throw new ConnectError('not signed in', Code.Unauthenticated);
+    const machine = session ? undefined : await findMachine(db, hash);
+    if (!session && !machine) throw new ConnectError('not signed in', Code.Unauthenticated);
     const node = UUID.test(nodeId) && await db.selectFrom('nodes').innerJoin('active_nodes', 'active_nodes.id', 'nodes.id')
       .select('nodes.network_id')
-      .where('nodes.id', '=', nodeId).where('nodes.user_id', '=', session.user_id)
+      .where('nodes.id', '=', nodeId)
+      .where((eb) => (session ? eb('nodes.user_id', '=', session.user_id) : eb('nodes.enrollment_key_id', '=', machine!.key_id)))
       .executeTakeFirst();
     if (!node) throw new ConnectError('no access to this network', Code.PermissionDenied);
-    return { sessionId: hash.toString('hex'), networkId: node.network_id, expiresAt: timestampFromDate(session.expires_at) };
+    // Machines have no session to expire; deleting their key removes the node.
+    const expires = session?.expires_at ?? new Date(Date.now() + MACHINE_TTL_MS);
+    return { sessionId: hash.toString('hex'), networkId: node.network_id, expiresAt: timestampFromDate(expires) };
   },
 
   async getNetworkSnapshot({ networkId }) {

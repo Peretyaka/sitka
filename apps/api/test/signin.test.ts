@@ -3,6 +3,7 @@ import { createHash, createSign, generateKeyPairSync, randomUUID } from 'node:cr
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import { BaseUrls } from '../src/http.js';
 import { clientKey } from '../src/limit.js';
 import { base32, totp } from '../src/totp.js';
 import { adm, adminLogin, adminPassword, call, code, login, owner, password, pub, setCookie, setup } from './helpers.js';
@@ -91,7 +92,8 @@ test('sign-in through providers', async () => {
   const add = (body: object, want?: number) => call(adm, root, 'POST', '/v1/platform/providers', { ...base, ...body }, want);
   await add({ kind: 'oidc', name: 'plain', issuer: 'http://idp.example.com' }, 400);
   await add({ kind: 'oidc', name: 'typo', issuer: `${issuer}/nothing` }, 400);
-  const { id } = await add({ kind: 'oidc', name: 'Company', issuer: `${issuer}/` });
+  const { id } = await add({ kind: 'oidc', name: 'Company', issuer: `${issuer}/.well-known/openid-configuration` });
+  assert.equal((await call(adm, root, 'GET', '/v1/platform/providers'))[0].issuer, issuer); // stored as the provider spells it
   assert.ok(!JSON.stringify(await call(adm, root, 'GET', '/v1/platform/providers')).includes('hush'));
 
   const signIn = async (provider = id) => {
@@ -193,6 +195,13 @@ test('roles and platform actions on users', async () => {
   const zoe = (await call(adm, root, 'GET', '/v1/platform/users')).find((u: any) => u.id === id);
   assert.deepEqual([zoe.has_password, zoe.has_mfa], [true, true]);
   assert.ok((await call(adm, root, 'GET', '/v1/platform/audit')).some((e: any) => e.action === 'user.password_set' && e.actor === 'root@example.com'));
+});
+
+test('the address comes from the settings, never from the request', () => {
+  const urls = new BaseUrls('http://localhost:8421/, http://10.255.0.1');
+  const at = (host: string) => urls.of({ headers: { host } } as any);
+  assert.equal(at('10.255.0.1'), 'http://10.255.0.1');
+  assert.equal(at('evil.example'), 'http://localhost:8421');
 });
 
 test('password guessing is limited', async () => {

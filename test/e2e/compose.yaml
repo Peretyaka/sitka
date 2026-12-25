@@ -58,6 +58,17 @@ services:
     command: [node, dist/src/main-admin.js]
     environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka", BASE_URL: "http://127.0.0.1:18421", WEB_ROOT: web/admin}
     ports: ["127.0.0.1:18421:3000"]
+  admin-vpn:
+    image: sitka-node:dev
+    profiles: [admin-vpn]
+    hostname: sitka-admin
+    command: [-insecure-http, -forward, 80=api-admin:3000]
+    environment: {SITKA_SERVER: "http://sitka.test", SITKA_KEY: "${KEY:-}"}
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_BIND_SERVICE]
+    devices: [/dev/net/tun]
+    networks: [wan]
+    extra_hosts: ["sitka.test:172.31.250.10"]
   api-internal:
     <<: *api
     command: [node, dist/src/main-internal.js]

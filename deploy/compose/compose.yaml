@@ -89,6 +89,26 @@ services:
       WEB_ROOT: web/admin
     ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
 
+  # Адмінка в службовій мережі: http://<адреса вузла sitka-admin>. Див. README.
+  admin-vpn:
+    profiles: [admin-vpn]
+    image: ${SITKA_NODE_IMAGE:-sitka-node:dev}
+    build:
+      context: ../..
+      dockerfile: core/Dockerfile
+      target: node
+    restart: unless-stopped
+    hostname: sitka-admin
+    command: [-forward, 80=api-admin:3000]
+    environment:
+      SITKA_SERVER: *public-url
+      SITKA_KEY: ${ADMIN_VPN_KEY:-}
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_BIND_SERVICE]
+    devices: [/dev/net/tun]
+    volumes: ["admin-vpn:/var/lib/sitka"]
+
 volumes:
+  admin-vpn:
   db:
   caddy:

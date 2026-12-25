@@ -150,6 +150,15 @@ func Login(ctx context.Context, server, email, password string) (Account, error)
 	return out.account(server), err
 }
 
+// Enroll checks an enrollment key and returns the account that stands for it.
+func Enroll(ctx context.Context, server, key string) (Account, error) {
+	a := Account{Server: server, Token: key}
+	var me struct{ Email string }
+	err := a.call(ctx, "GET", "/v1/me", nil, &me)
+	a.Email = me.Email
+	return a, err
+}
+
 // SignIn is a sign-in that a person approves in a browser at URL, where they
 // should see the same code.
 type SignIn struct {

@@ -6,8 +6,8 @@ import { z } from 'zod';
 import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, hashPassword, newPassword, type User } from './auth.js';
 import { DB, type Db } from './db.js';
-import { BASE_URL, Validate } from './http.js';
-import { configure, issuerUrl } from './sso.js';
+import { BASE_URLS, Validate, BaseUrls } from './http.js';
+import { findIssuer, issuerUrl } from './sso.js';
 
 const name = z.string().trim().min(1).max(100);
 const orgInput = z.object({ name });
@@ -37,7 +37,7 @@ class PlatformGuard implements CanActivate {
 @Controller('v1/platform')
 @UseGuards(AdminGuard, PlatformGuard)
 export class PlatformController {
-  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URL) private readonly baseUrl: string) {}
+  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URLS) private readonly baseUrls: BaseUrls) {}
 
   @Get('organizations') organizations() {
     return this.db.selectFrom('organizations').selectAll().orderBy('name').execute();
@@ -119,11 +119,11 @@ export class PlatformController {
 
   @Post('providers')
   async createProvider(@CurrentUser() user: User, @Body(new Validate(providerInput)) input: z.infer<typeof providerInput>) {
-    await configure(input).catch((error: Error) => {
+    const issuer = await findIssuer(input).catch((error: Error) => {
       throw new BadRequestException(`cannot read the provider's settings from ${input.issuer}: ${error.message}`);
     });
     return this.db.transaction().execute(async (tx) => {
-      const provider = await tx.insertInto('identity_providers').values(input).returning(PROVIDER).executeTakeFirstOrThrow();
+      const provider = await tx.insertInto('identity_providers').values({ ...input, issuer }).returning(PROVIDER).executeTakeFirstOrThrow();
       await audit(tx, user, null, 'provider.create', provider);
       return provider;
     });
@@ -158,6 +158,6 @@ export class PlatformController {
 
   /** Redirect addresses to register with a provider: for clients and for this panel. */
   @Get('settings') settings() {
-    return { callbacks: [process.env.PUBLIC_URL, this.baseUrl].filter(Boolean).map((url) => `${url}/v1/sso/callback`) };
+    return { callbacks: [...new BaseUrls(process.env.PUBLIC_URL).all, ...this.baseUrls.all].map((url) => `${url}/v1/sso/callback`) };
   }
 }

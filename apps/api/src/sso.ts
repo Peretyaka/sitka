@@ -26,7 +26,7 @@ export class SsoError extends Error {
 /** HTTPS, or HTTP on this machine for development. */
 export const issuerUrl = z.url({ protocol: /^https?$/ })
   .refine((url) => url.startsWith('https:') || ['localhost', '127.0.0.1'].includes(new URL(url).hostname), 'must use https')
-  .transform((url) => url.replace(/\/+$/, ''));
+  .transform((url) => url.replace(/\.well-known\/openid-configuration$/, '')); // people paste either address
 
 /** Connects to a provider. OIDC settings come from its discovery document. */
 export async function configure(p: ProviderConfig): Promise<oidc.Configuration> {
@@ -47,6 +47,25 @@ export async function configure(p: ProviderConfig): Promise<oidc.Configuration> 
     (post ? oidc.ClientSecretPost : oidc.ClientSecretBasic)(p.client_secret)(server, ...rest);
   };
   return oidc.discovery(issuer, p.client_id, undefined, authenticate, { execute: insecure, timeout: TIMEOUT_S });
+}
+
+/**
+ * Checks that a provider answers and returns its exact issuer. A trailing slash is
+ * significant there (Authentik has one, Keycloak does not) and easy to get wrong.
+ */
+export async function findIssuer(p: ProviderConfig): Promise<string> {
+  const bare = p.issuer.replace(/\/+$/, '');
+  if (p.kind === 'github') return bare;
+  const options = p.issuer === bare ? [bare, `${bare}/`] : [`${bare}/`, bare];
+  let first: unknown;
+  for (const issuer of options) {
+    try {
+      return (await configure({ ...p, issuer })).serverMetadata().issuer;
+    } catch (error) {
+      first ??= error;
+    }
+  }
+  throw first;
 }
 
 export const listProviders = (db: Db) => db.selectFrom('identity_providers').select(['id', 'kind', 'name'])

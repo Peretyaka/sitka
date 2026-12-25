@@ -10,7 +10,9 @@ import { AdminGuard, CurrentUser, email, hashPassword, newPassword, type User } 
 import { DB, type Database, type Db, type Role } from './db.js';
 import { Validate } from './http.js';
 import { parseCidr } from './ip.js';
+import { KeyController } from './keys.js';
 import { PlatformController } from './platform.js';
+import { managerRole } from './roles.js';
 
 const name = z.string().trim().min(1).max(100);
 const named = z.object({ name });
@@ -55,17 +57,8 @@ export class OrganizationController {
     return { ...user, organizations };
   }
 
-  /** Returns the caller's role, or 404 when they do not manage the organization. */
-  private async role(user: User, org: string): Promise<Role> {
-    const row = await this.db.selectFrom('organization_members').select('role')
-      .where('organization_id', '=', org).where('user_id', '=', user.id)
-      .where('role', 'in', ['owner', 'admin']).executeTakeFirst();
-    if (!row) throw new NotFoundException('not found');
-    return row.role;
-  }
-
   @Get('organizations/:org/members') async members(@CurrentUser() user: User, @Param('org') org: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.selectFrom('organization_members').innerJoin('users', 'users.id', 'user_id')
       .select(['users.id', 'users.email', 'users.name', 'role', 'users.disabled_at'])
       .where('organization_id', '=', org).orderBy('users.email').execute();
@@ -73,7 +66,7 @@ export class OrganizationController {
 
   @Post('organizations/:org/members')
   async addMember(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(memberInput)) input: z.infer<typeof memberInput>) {
-    if ((await this.role(user, org)) !== 'owner' && input.role !== 'member') throw new ForbiddenException('owner only');
+    if ((await managerRole(this.db, user, org)) !== 'owner' && input.role !== 'member') throw new ForbiddenException('owner only');
     const password_hash = input.password ? await hashPassword(input.password) : null;
     return this.db.transaction().execute(async (tx) => {
       let member = await tx.selectFrom('users').select('id').where('email', '=', input.email).executeTakeFirst();
@@ -90,7 +83,7 @@ export class OrganizationController {
 
   @Put('organizations/:org/members/:id/role')
   async setRole(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(roleInput)) input: z.infer<typeof roleInput>) {
-    if ((await this.role(user, org)) !== 'owner') throw new ForbiddenException('owner only');
+    if ((await managerRole(this.db, user, org)) !== 'owner') throw new ForbiddenException('owner only');
     if (id === user.id) throw new ConflictException('cannot change your own role'); // so an owner always remains
     await this.db.transaction().execute(async (tx) => {
       const row = await tx.updateTable('organization_members').set(input)
@@ -103,7 +96,7 @@ export class OrganizationController {
 
   @Delete('organizations/:org/members/:id')
   async removeMember(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
-    const removable: Role[] = (await this.role(user, org)) === 'owner' ? ['admin', 'member'] : ['member'];
+    const removable: Role[] = (await managerRole(this.db, user, org)) === 'owner' ? ['admin', 'member'] : ['member'];
     await this.db.transaction().execute(async (tx) => {
       const row = await tx.deleteFrom('organization_members')
         .where('organization_id', '=', org).where('user_id', '=', id).where('role', 'in', removable)
@@ -115,14 +108,14 @@ export class OrganizationController {
   }
 
   @Get('organizations/:org/groups') async groups(@CurrentUser() user: User, @Param('org') org: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.selectFrom('groups').select(['id', 'name', ids('group_members', 'user_id', 'group_id', 'groups.id').as('users')])
       .where('organization_id', '=', org).orderBy('name').execute();
   }
 
   @Post('organizations/:org/groups')
   async createGroup(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(named)) input: z.infer<typeof named>) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.transaction().execute(async (tx) => {
       const group = await tx.insertInto('groups').values({ organization_id: org, ...input })
         .returning(['id', 'name']).executeTakeFirstOrThrow();
@@ -132,7 +125,7 @@ export class OrganizationController {
   }
 
   @Get('organizations/:org/networks') async networks(@CurrentUser() user: User, @Param('org') org: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.selectFrom('networks').select([
       'id', 'name', 'cidr',
       ids('network_users', 'user_id', 'network_id', 'networks.id').as('users'),
@@ -142,7 +135,7 @@ export class OrganizationController {
 
   @Post('organizations/:org/networks')
   async createNetwork(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(networkInput)) input: z.infer<typeof networkInput>) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.transaction().execute(async (tx) => {
       const network = await tx.insertInto('networks').values({ organization_id: org, ...input })
         .returning(['id', 'name', 'cidr']).executeTakeFirstOrThrow();
@@ -153,10 +146,10 @@ export class OrganizationController {
 
   /** Devices of all networks, including those whose owner has lost access. */
   @Get('organizations/:org/nodes') async nodes(@CurrentUser() user: User, @Param('org') org: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.selectFrom('nodes').innerJoin('networks', 'networks.id', 'nodes.network_id').leftJoin('users', 'users.id', 'nodes.user_id')
-      .leftJoin('active_nodes', 'active_nodes.id', 'nodes.id')
-      .select(['nodes.id', 'nodes.name', 'nodes.ip', 'nodes.created_at', 'nodes.network_id', 'networks.name as network', 'users.email as user'])
+      .leftJoin('active_nodes', 'active_nodes.id', 'nodes.id').leftJoin('enrollment_keys', 'enrollment_keys.id', 'nodes.enrollment_key_id')
+      .select(['nodes.id', 'nodes.name', 'nodes.ip', 'nodes.created_at', 'nodes.network_id', 'networks.name as network', 'users.email as user', 'enrollment_keys.name as key'])
       .select((eb) => eb('active_nodes.id', 'is not', null).as('has_access'))
       .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('nodes.ip').execute();
   }
@@ -164,7 +157,7 @@ export class OrganizationController {
   /** Removes a device and blocks its key, because clients register again on their own. */
   @Delete('organizations/:org/nodes/:id')
   async removeNode(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     await this.db.transaction().execute(async (tx) => {
       const node = await tx.deleteFrom('nodes').where('organization_id', '=', org).where('id', '=', id)
         .returning(['network_id', 'public_key', 'name', 'user_id']).executeTakeFirst();
@@ -177,7 +170,7 @@ export class OrganizationController {
   }
 
   private async remove(user: User, org: string, table: 'groups' | 'networks', id: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     await this.db.transaction().execute(async (tx) => {
       const row = await tx.deleteFrom(table).where('organization_id', '=', org).where('id', '=', id).returning(['id', 'name']).executeTakeFirst();
       if (!row) throw new NotFoundException('not found');
@@ -191,7 +184,7 @@ export class OrganizationController {
   removeNetwork(@CurrentUser() u: User, @Param('org') org: string, @Param('id') id: string) { return this.remove(u, org, 'networks', id); }
 
   private async setLink(user: User, org: string, kind: string, owner: string, member: string, add: boolean) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     if (!Object.hasOwn(LINKS, kind)) throw new NotFoundException('not found');
     const link = LINKS[kind as keyof typeof LINKS];
     const row = { organization_id: org, [link.owner]: owner, [link.member]: member };
@@ -219,11 +212,11 @@ export class OrganizationController {
   }
 
   @Get('organizations/:org/audit') async auditLog(@CurrentUser() user: User, @Param('org') org: string) {
-    await this.role(user, org);
+    await managerRole(this.db, user, org);
     return this.db.selectFrom('audit_log').leftJoin('users', 'users.id', 'actor_id')
       .select(['audit_log.id', 'at', 'users.email as actor', 'action', 'details'])
       .where('organization_id', '=', org).orderBy('audit_log.id', 'desc').limit(200).execute();
   }
 }
 
-export const adminControllers = [AdminLoginController, SecondFactorController, PlatformController, OrganizationController];
+export const adminControllers = [AdminLoginController, SecondFactorController, PlatformController, KeyController, OrganizationController];

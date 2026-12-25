@@ -20,6 +20,7 @@ import (
 const usage = `usage:
   sitka login SERVER            sign in with a browser; repeat to add more accounts
   sitka login SERVER EMAIL      sign in with a password
+  sitka enroll SERVER           connect a server with an enrollment key
   sitka logout SERVER EMAIL     sign out of one account
   sitka accounts                list signed-in accounts
   sitka networks                list networks across all accounts
@@ -63,7 +64,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Printf("signed in to %s as %s\n", a.Server, a.Email)
 	case args[0] == "login" && n == 2:
-		password, err := readPassword()
+		password, err := readSecret("Password: ")
 		if err != nil {
 			return err
 		}
@@ -72,6 +73,16 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		fmt.Printf("signed in to %s as %s\n", a.Server, a.Email)
+	case args[0] == "enroll" && n == 1:
+		key, err := readSecret("Enrollment key: ")
+		if err != nil {
+			return err
+		}
+		var a client.Account
+		if err := call(daemon.Request{Server: args[1], Secret: key}, &a); err != nil {
+			return err
+		}
+		fmt.Printf("added %s, now run: sitka up NETWORK\n", a.Email)
 	case args[0] == "logout" && n == 2:
 		return call(daemon.Request{Server: args[1], Email: args[2]}, nil)
 	case args[0] == "accounts" && n == 0:
@@ -147,10 +158,10 @@ func remapped(s daemon.Status) string {
 	return fmt.Sprintf("  (%s is shown as %s because of an address conflict)", s.Real, s.Local)
 }
 
-func readPassword() (string, error) {
+func readSecret(prompt string) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
-		fmt.Fprint(os.Stderr, "Password: ")
+		fmt.Fprint(os.Stderr, prompt)
 		b, err := term.ReadPassword(fd)
 		fmt.Fprintln(os.Stderr)
 		return string(b), err

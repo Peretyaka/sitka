@@ -2,10 +2,12 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { sql } from 'kysely';
+import { sql, type ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
-import { checkCredentials, ClientGuard, credentials, CurrentUser, openSession, SessionHash, type User } from './auth.js';
-import { DB, type Db } from './db.js';
+import {
+  checkCredentials, ClientGuard, credentials, CurrentUser, isMachine, openSession, SessionHash, type Principal,
+} from './auth.js';
+import { DB, type Database, type Db } from './db.js';
 import { DeviceController } from './device.js';
 import { Validate } from './http.js';
 import { freeIp } from './ip.js';
@@ -35,31 +37,35 @@ export class ClientController {
 
   /** Ends the session and removes the nodes whose keys the device is about to forget. */
   @Post('logout') @HttpCode(200)
-  async logout(@CurrentUser() user: User, @SessionHash() session: Buffer, @Body(new Validate(logoutInput)) input: z.infer<typeof logoutInput>) {
+  async logout(@CurrentUser() user: Principal, @SessionHash() session: Buffer, @Body(new Validate(logoutInput)) input: z.infer<typeof logoutInput>) {
     if (input.public_keys.length) {
-      await this.db.deleteFrom('nodes').where('user_id', '=', user.id).where('public_key', 'in', input.public_keys).execute();
+      await this.db.deleteFrom('nodes').where((eb) => this.owned(eb, user)).where('public_key', 'in', input.public_keys).execute();
     }
     await this.db.deleteFrom('sessions').where('token_hash', '=', session).execute();
     return {};
   }
 
-  @Get('me') me(@CurrentUser() user: User) { return user; }
+  @Get('me') me(@CurrentUser() user: Principal) { return isMachine(user) ? { email: user.email } : user; }
 
-  private accessible(db: Db, user: User) {
+  private owned(eb: ExpressionBuilder<Database, 'nodes'>, user: Principal) {
+    return isMachine(user) ? eb('enrollment_key_id', '=', user.key_id) : eb('user_id', '=', user.id);
+  }
+
+  private accessible(db: Db, user: Principal) {
     return db.selectFrom('networks')
-      .innerJoin('network_access', 'network_access.network_id', 'networks.id')
       .innerJoin('organizations', 'organizations.id', 'networks.organization_id')
-      .where('network_access.user_id', '=', user.id)
+      .where((eb) => (isMachine(user) ? eb('networks.id', '=', user.network_id)
+        : eb('networks.id', 'in', eb.selectFrom('network_access').select('network_id').where('user_id', '=', user.id))))
       .select(['networks.id', 'networks.name', 'networks.cidr', 'networks.organization_id', 'organizations.name as organization']);
   }
 
-  @Get('networks') networks(@CurrentUser() user: User) {
+  @Get('networks') networks(@CurrentUser() user: Principal) {
     return this.accessible(this.db, user).orderBy('organizations.name').orderBy('networks.name').execute();
   }
 
   /** Registers a device key in a network. Repeating it with the same key is safe. */
   @Post('networks/:id/join') @HttpCode(200)
-  join(@CurrentUser() user: User, @Param('id') id: string, @Body(new Validate(joinInput)) input: z.infer<typeof joinInput>) {
+  join(@CurrentUser() user: Principal, @Param('id') id: string, @Body(new Validate(joinInput)) input: z.infer<typeof joinInput>) {
     return this.db.transaction().execute(async (tx) => {
       // Serialises address allocation within a network.
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}::uuid::text, 0))`.execute(tx);
@@ -70,18 +76,24 @@ export class ClientController {
         .where('network_id', '=', id).where('public_key', '=', input.public_key).executeTakeFirst();
       if (removed) throw new ForbiddenException('this device was removed by an administrator');
 
-      const nodes = await tx.selectFrom('nodes').select(['id', 'user_id', 'public_key', 'ip'])
+      const nodes = await tx.selectFrom('nodes').select((eb) => ['id', 'public_key', 'ip', this.owned(eb, user).as('owned')])
         .where('network_id', '=', id).execute();
       const existing = nodes.find((node) => node.public_key === input.public_key);
       if (existing) {
-        if (existing.user_id !== user.id) throw new ConflictException('key is already in use');
+        if (!existing.owned) throw new ConflictException('key is already in use');
         await tx.updateTable('nodes').set({ name: input.name }).where('id', '=', existing.id).execute();
         return { id: existing.id, ip: existing.ip, ...input };
+      }
+      if (isMachine(user)) {
+        if (user.expires_at < new Date()) throw new ForbiddenException('the enrollment key has expired');
+        const claimed = await tx.updateTable('enrollment_keys').set({ used_at: new Date() }).where('id', '=', user.key_id)
+          .where((eb) => eb.or([eb('used_at', 'is', null), eb('reusable', '=', true)])).returning('id').executeTakeFirst();
+        if (!claimed) throw new ForbiddenException('the enrollment key has already been used');
       }
       const ip = freeIp(network.cidr, nodes.map((node) => node.ip));
       if (!ip) throw new ConflictException('network has no free addresses');
       const node = await tx.insertInto('nodes')
-        .values({ organization_id: network.organization_id, network_id: id, user_id: user.id, ip, ...input })
+        .values({ organization_id: network.organization_id, network_id: id, ip, ...input, ...(isMachine(user) ? { user_id: null, enrollment_key_id: user.key_id } : { user_id: user.id, enrollment_key_id: null }) })
         .returning('id').executeTakeFirstOrThrow();
       return { id: node.id, ip, ...input };
     });

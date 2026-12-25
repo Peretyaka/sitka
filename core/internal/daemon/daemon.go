@@ -234,7 +234,7 @@ func (d *Daemon) Logout(ctx context.Context, server, email string) error {
 		return err
 	}
 	d.mu.Lock()
-	a, ok := d.state.account(server, strings.ToLower(email))
+	a, ok := d.state.account(server, email)
 	links := d.links(a)
 	d.mu.Unlock()
 	if !ok {

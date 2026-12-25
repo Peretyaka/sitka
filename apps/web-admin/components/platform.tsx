@@ -72,20 +72,26 @@ export function Users({ me }: SectionProps) {
   );
 }
 
-const PRESETS = {
+const UNVERIFIED = 'reports addresses as unverified, so people cannot sign in until you trust them. Do that only if they cannot change their own address there.';
+const PRESETS: Record<string, { label: string; kind: 'oidc' | 'github'; issuer: string; hint?: string }> = {
   google: { label: 'Google', kind: 'oidc', issuer: 'https://accounts.google.com' },
   github: { label: 'GitHub', kind: 'github', issuer: 'https://github.com' },
   gitlab: { label: 'GitLab', kind: 'oidc', issuer: 'https://gitlab.com' },
-  microsoft: { label: 'Microsoft Entra ID', kind: 'oidc', issuer: 'https://login.microsoftonline.com/TENANT-ID/v2.0' },
+  authentik: {
+    label: 'Authentik', kind: 'oidc', issuer: 'https://AUTHENTIK/application/o/APPLICATION/',
+    hint: `Use the OpenID Configuration Issuer of the provider. By default Authentik ${UNVERIFIED}`,
+  },
+  keycloak: { label: 'Keycloak', kind: 'oidc', issuer: 'https://KEYCLOAK/realms/REALM' },
+  microsoft: { label: 'Microsoft Entra ID', kind: 'oidc', issuer: 'https://login.microsoftonline.com/TENANT-ID/v2.0', hint: `Entra ID ${UNVERIFIED}` },
   oidc: { label: 'Other (OpenID Connect)', kind: 'oidc', issuer: '' },
-} as const;
+};
 
 export function Providers() {
   const { data, change, busy, error } = useData<{ providers: IdentityProvider[]; settings: { callbacks: string[] } }>({
     providers: '/platform/providers', settings: '/platform/settings',
   });
-  const [preset, setPreset] = useState<keyof typeof PRESETS>('google');
-  const { kind, issuer, label } = PRESETS[preset];
+  const [preset, setPreset] = useState('google');
+  const { kind, issuer, label, hint } = PRESETS[preset]!;
   return (
     <>
       <p>Register an application with the service, then add it here. Redirect addresses to allow there:</p>
@@ -94,7 +100,7 @@ export function Providers() {
       <Alert>{error}</Alert>
       <Form className="card row" onSubmit={({ trust_email, ...values }) => change('POST', '/platform/providers', { ...values, kind, trust_email: trust_email === 'on' })}>
         <label>Service
-          <select value={preset} onChange={(e) => setPreset(e.target.value as keyof typeof PRESETS)}>
+          <select value={preset} onChange={(e) => setPreset(e.target.value)}>
             {Object.entries(PRESETS).map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
           </select>
         </label>
@@ -103,18 +109,25 @@ export function Providers() {
         <label>Client ID<input name="client_id" autoComplete="off" required /></label>
         <label>Client secret<input name="client_secret" type="password" autoComplete="off" required /></label>
         {kind === 'oidc' && (
-          <label className="check" title="Needed for services that do not report email_verified, such as Entra ID. Safe only if its users cannot choose their own address.">
+          <label className="check">
             <input name="trust_email" type="checkbox" /> Trust unverified addresses
           </label>
         )}
         <button className="primary" disabled={busy}>Add service</button>
+        {hint && <p className="muted" style={{ flexBasis: '100%', margin: 0 }}>{hint}</p>}
       </Form>
       {data && (
         <Table head={['Name', 'Address', 'Client ID', 'Unverified addresses', '']} empty="No services. People sign in with passwords.">
           {data.providers.map((p) => (
             <tr key={p.id}>
               <td>{p.name}{!p.enabled && <span className="muted"> (off)</span>}</td><td>{p.issuer}</td><td><code>{p.client_id}</code></td>
-              <td>{p.trust_email ? 'trusted' : 'refused'}</td>
+              <td>
+                {p.kind === 'oidc' ? (
+                  <label className="check">
+                    <input type="checkbox" checked={p.trust_email} disabled={busy} onChange={(e) => change('PATCH', `/platform/providers/${p.id}`, { trust_email: e.target.checked })} /> trusted
+                  </label>
+                ) : 'refused'}
+              </td>
               <td className="actions">
                 <button disabled={busy} onClick={() => change('PATCH', `/platform/providers/${p.id}`, { enabled: !p.enabled })}>{p.enabled ? 'Turn off' : 'Turn on'}</button>
                 <DangerButton disabled={busy} confirm={`Delete ${p.name}? People without a password will not be able to sign in.`} onClick={() => change('DELETE', `/platform/providers/${p.id}`)}>Delete</DangerButton>

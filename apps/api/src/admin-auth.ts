@@ -9,7 +9,7 @@ import {
 } from './auth.js';
 import { audit } from './audit.js';
 import { DB, type Db } from './db.js';
-import { BASE_URL, Validate } from './http.js';
+import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
 import { beginSso, finishSso, listProviders, SsoError } from './sso.js';
 import { base32, matchStep } from './totp.js';
@@ -20,22 +20,22 @@ const codeInput = z.object({ code: z.string().regex(/^\d{6}$/, 'must be 6 digits
 /** First factor: a password or SSO. */
 @Controller('v1')
 export class AdminLoginController {
-  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URL) private readonly baseUrl: string) {}
+  constructor(@Inject(DB) private readonly db: Db, @Inject(BASE_URLS) private readonly baseUrls: BaseUrls) {}
 
   private async manages(user: User) {
     return user.is_platform_admin || (await this.db.selectFrom('organization_members').select('role')
       .where('user_id', '=', user.id).where('role', 'in', ['owner', 'admin']).executeTakeFirst()) !== undefined;
   }
 
-  private open(user: User, res: Response) {
-    return openAdminSession(this.db, user, res, this.baseUrl.startsWith('https:'));
+  private open(user: User, req: Request, res: Response) {
+    return openAdminSession(this.db, user, res, this.baseUrls.of(req).startsWith('https:'));
   }
 
   @Post('login') @HttpCode(200)
   async login(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
     const user = await checkCredentials(this.db, 'admin', req, input);
     if (!await this.manages(user)) throw new ForbiddenException('admin only');
-    await this.open(user, res);
+    await this.open(user, req, res);
     return {};
   }
 
@@ -44,19 +44,19 @@ export class AdminLoginController {
   @Post('sso') @HttpCode(200)
   sso(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new Validate(ssoInput)) input: z.infer<typeof ssoInput>) {
     return limited(this.db, 'admin', { [`start:${clientKey(req.ip)}`]: 100 },
-      () => beginSso(this.db, 'admin', this.baseUrl, res, input.provider, null), false);
+      () => beginSso(this.db, 'admin', this.baseUrls.of(req), res, input.provider, null), false);
   }
 
   @Get('sso/callback')
   async callback(@Req() req: Request, @Res() res: Response) {
     try {
-      const { user } = await finishSso(this.db, 'admin', this.baseUrl, req, res);
+      const { user } = await finishSso(this.db, 'admin', this.baseUrls.of(req), req, res);
       if (!await this.manages(user)) throw new SsoError('not_admin');
-      await this.open(user, res);
-      res.redirect(`${this.baseUrl}/`);
+      await this.open(user, req, res);
+      res.redirect(`${this.baseUrls.of(req)}/`);
     } catch (error) {
       if (!(error instanceof SsoError)) throw error;
-      res.redirect(`${this.baseUrl}/?error=${error.reason}`);
+      res.redirect(`${this.baseUrls.of(req)}/?error=${error.reason}`);
     }
   }
 }

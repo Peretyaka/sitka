@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, useAction } from '@sitka/ui';
 import type { LogEntry } from './types';
 
@@ -6,13 +6,20 @@ import type { LogEntry } from './types';
 export function useData<T extends Record<string, unknown>>(paths: { [K in keyof T]: string }) {
   const [data, setData] = useState<T>();
   const action = useAction();
+  const latest = useRef(0);
   const load = async () => {
+    const request = ++latest.current;
     const entries = Object.entries(paths).map(async ([key, path]) => [key, await api('GET', path as string)]);
-    setData(Object.fromEntries(await Promise.all(entries)) as T);
+    const loaded = Object.fromEntries(await Promise.all(entries)) as T;
+    if (request === latest.current) setData(loaded); // a slow older answer must not undo an edit
   };
   useEffect(() => { void action.run(load); }, []);
-  const change = (method: string, path: string, body?: unknown) =>
-    action.run(async () => { await api(method, path, body); await load(); });
+  const change = (method: string, path: string, body?: unknown, onResult?: (result: any) => void) =>
+    action.run(async () => {
+      const result = await api(method, path, body);
+      onResult?.(result);
+      await load();
+    });
   return { data, change, busy: action.busy, error: action.error };
 }
 

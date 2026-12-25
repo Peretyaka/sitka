@@ -28,6 +28,11 @@ func run() error {
 	dir := flag.String("state", "/var/lib/sitka", "state directory")
 	insecure := flag.Bool("insecure-http", false, "allow servers without TLS (tests only)")
 	debug := flag.Bool("debug", false, "log connection details")
+	var forwards []string
+	flag.Func("forward", "publish a TCP service to the networks, PORT=HOST:PORT; may be repeated", func(rule string) error {
+		forwards = append(forwards, rule)
+		return nil
+	})
 	flag.Parse()
 	if *debug {
 		slog.SetLogLoggerLevel(slog.LevelDebug)
@@ -46,6 +51,16 @@ func run() error {
 	if err != nil {
 		ln.Close()
 		return err
+	}
+	for _, rule := range forwards {
+		if err := d.Forward(ctx, rule); err != nil {
+			ln.Close()
+			return errors.Join(err, d.Close())
+		}
+	}
+	// For containers and other unattended devices.
+	if server, key := os.Getenv("SITKA_SERVER"), os.Getenv("SITKA_KEY"); server != "" && key != "" {
+		go d.KeepEnrolled(ctx, server, key)
 	}
 	srv := &http.Server{Handler: d.Handler()}
 	go func() {

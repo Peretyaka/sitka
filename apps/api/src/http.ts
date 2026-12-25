@@ -52,11 +52,21 @@ class HealthController {
 @Module({})
 class ApiModule {}
 
-/** Injection token for the address at which browsers reach this process. */
-export const BASE_URL = Symbol('BASE_URL');
+/** Injection token for `BaseUrls`. */
+export const BASE_URLS = Symbol('BASE_URLS');
+
+/** Addresses at which browsers reach this process. */
+export class BaseUrls {
+  readonly all: string[];
+  constructor(list = '') { this.all = list.split(',').map((url) => url.trim().replace(/\/+$/, '')).filter(Boolean); }
+  /** The configured address the browser is using, or the first one. Never made from request headers. */
+  of(req: Request): string {
+    return this.all.find((url) => new URL(url).host === req.headers.host) ?? this.all[0] ?? '';
+  }
+}
 
 export interface AppOptions {
-  /** Address for links and SSO redirects. Never taken from request headers. */
+  /** Comma-separated addresses for links and SSO redirects. */
   baseUrl?: string;
   /** Directory with a static web app to serve next to the API. */
   webRoot?: string;
@@ -69,7 +79,7 @@ export async function createApp(db: Db, controllers: Type[], options: AppOptions
   const module: DynamicModule = {
     module: ApiModule,
     controllers: [HealthController, ...controllers],
-    providers: [{ provide: DB, useValue: db }, { provide: BASE_URL, useValue: options.baseUrl?.replace(/\/+$/, '') ?? '' }],
+    providers: [{ provide: DB, useValue: db }, { provide: BASE_URLS, useValue: new BaseUrls(options.baseUrl) }],
   };
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: ['error', 'warn'] });
   app.set('trust proxy', options.proxies ?? 0);
