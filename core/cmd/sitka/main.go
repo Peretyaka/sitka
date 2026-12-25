@@ -136,6 +136,11 @@ func run(ctx context.Context, args []string) error {
 			if s.Error != "" {
 				fmt.Fprintf(tw, "  problem: %s\n", s.Error)
 			}
+			if s.Domain != "" && s.DNS {
+				fmt.Fprintf(tw, "  names end with .%s\n", s.Domain)
+			} else if s.Domain != "" {
+				fmt.Fprintf(tw, "  names end with .%s, but this system needs systemd-resolved to use them\n", s.Domain)
+			}
 			for _, p := range s.Peers {
 				state := "offline"
 				switch {

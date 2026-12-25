@@ -41,6 +41,13 @@ message Node {
   uint32 gateway_port = 9;
 }
 
+message DnsRecord {
+  string name = 1;
+  string ip = 2;
+  // Вузол, якому належить ім'я. Порожньо для записів, доданих адміном.
+  string node_id = 3;
+}
+
 message NetworkSnapshot {
   string network_id = 1;
   string name = 2;
@@ -48,6 +55,10 @@ message NetworkSnapshot {
   repeated Node nodes = 4;
   // Люди бачать лише сервери й роутери. Застосовує coordinator.
   bool isolated = 5;
+  // Мітки для імен: git.<мережа>, git.<мережа>.<організація>.sitka.
+  string dns_name = 6;
+  string organization_dns_name = 7;
+  repeated DnsRecord records = 8;
 }
 
 message Hello {

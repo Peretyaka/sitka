@@ -34,6 +34,7 @@ export interface Database {
   groups: { id: Generated<string>; organization_id: string; name: string };
   networks: { id: Generated<string>; organization_id: string; name: string; cidr: string; isolated: Generated<boolean> };
   network_routes: { id: Generated<string>; network_id: string; node_id: string; cidr: string };
+  network_records: { id: Generated<string>; network_id: string; name: string; ip: string };
   group_members: { organization_id: string; group_id: string; user_id: string };
   network_users: { organization_id: string; network_id: string; user_id: string };
   network_groups: { organization_id: string; network_id: string; group_id: string };

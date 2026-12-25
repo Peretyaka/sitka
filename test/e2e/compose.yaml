@@ -112,6 +112,24 @@ services:
   router-b: {<<: *router, networks: {wan: {}, lan-b: {ipv4_address: 172.31.252.2}}}
   router-c: {<<: *router, networks: {wan: {}, lan-c: {ipv4_address: 172.31.253.2}}, environment: {BLOCK_UDP: "1"}}
   alice: {<<: *node, hostname: alice, networks: [lan-a], environment: {GATEWAY: 172.31.251.2}, depends_on: [router-a]}
+  # Звичайний Linux із systemd-resolved: імена мають працювати в програмах.
+  laptop:
+    <<: *node
+    build: {context: ., dockerfile: resolved.Dockerfile}
+    image: sitka-e2e-resolved
+    hostname: laptop
+    networks: [lan-a]
+    environment: {GATEWAY: 172.31.251.2}
+    depends_on: [router-a]
+    command:
+      - sh
+      - -c
+      - |
+        ip route replace default via $$GATEWAY
+        mkdir -p /run/dbus /run/systemd/resolve && chown systemd-resolve:systemd-resolve /run/systemd/resolve
+        dbus-daemon --system --fork
+        /usr/lib/systemd/systemd-resolved &
+        exec /sitka/sitkad -insecure-http -debug
   bob: {<<: *node, hostname: bob, networks: [lan-b], environment: {GATEWAY: 172.31.252.2}, depends_on: [router-b]}
   carol: {<<: *node, hostname: carol, networks: [lan-c], environment: {GATEWAY: 172.31.253.2}, depends_on: [router-c]}
 networks:

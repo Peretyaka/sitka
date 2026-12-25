@@ -36,6 +36,22 @@ type Mux struct {
 	dev   tun.Device
 	mu    sync.Mutex // serialises changes to ports
 	ports atomic.Pointer[[]*Port]
+	local atomic.Pointer[local]
+}
+
+// local is a service of the daemon that the host reaches by its own address.
+type local struct {
+	addr    netip.Addr
+	deliver func([]byte)
+}
+
+// Serve hands packets for addr to deliver, which must not keep the slice.
+func (m *Mux) Serve(addr netip.Addr, deliver func([]byte)) { m.local.Store(&local{addr, deliver}) }
+
+// Reply sends a packet from a local service to the host.
+func (m *Mux) Reply(b []byte) error {
+	_, err := m.dev.Write([][]byte{append(make([]byte, headroom, headroom+len(b)), b...)}, headroom)
+	return err
 }
 
 // New starts dispatching packets from dev. Closing dev stops it.
@@ -113,6 +129,10 @@ func (m *Mux) send(b []byte) {
 		return
 	}
 	src, dst := addrs(b)
+	if l := m.local.Load(); l != nil && l.addr == dst {
+		l.deliver(b)
+		return
+	}
 	for _, p := range *m.ports.Load() {
 		t := p.table.Load()
 		if !t.out.covers(dst) {

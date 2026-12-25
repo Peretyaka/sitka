@@ -3,9 +3,10 @@ export interface Me { id: string; email: string; is_platform_admin: boolean; org
 export interface Member { id: string; email: string; name: string; role: Role; disabled_at: string | null }
 export interface Group { id: string; name: string; users: string[] }
 export interface Network { id: string; name: string; cidr: string; isolated: boolean; users: string[]; groups: string[] }
-export interface Device { id: string; name: string; ip: string; network: string; user: string | null; key: string | null; endpoint: string | null; gateway: string | null; created_at: string; has_access: boolean }
+export interface Device { id: string; name: string; ip: string; network: string; user: string | null; key: string | null; endpoint: string | null; gateway: string | null; dns_name: string | null; created_at: string; has_access: boolean }
 export interface EnrollmentKey { id: string; name: string; network: string; reusable: boolean; used_at: string | null; expires_at: string }
 export interface Route { id: string; cidr: string; node: string; network: string }
+export interface DnsRecord { id: string; name: string; ip: string; network: string }
 export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
 export interface PlatformUser {
   id: string; email: string; name: string; is_platform_admin: boolean; disabled_at: string | null; has_password: boolean; has_mfa: boolean;

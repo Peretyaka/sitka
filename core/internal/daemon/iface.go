@@ -17,6 +17,8 @@ type iface interface {
 	remove(self netip.Addr, prefix netip.Prefix) error
 	addRoute(self netip.Addr, prefix netip.Prefix) error
 	delRoute(self netip.Addr, prefix netip.Prefix) error
+	// setDNS makes the system ask server about domains, and only about them.
+	setDNS(server netip.Addr, domains []string) error
 	// occupied lists prefixes that other interfaces already use.
 	occupied() ([]netip.Prefix, error)
 }

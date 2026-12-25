@@ -17,10 +17,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pb "sitka/gen/sitka/v1"
 	"sitka/internal/client"
+	"sitka/internal/dns"
 	"sitka/internal/mux"
 )
 
@@ -30,6 +32,11 @@ type Daemon struct {
 	hostname string
 	iface    iface
 	mux      *mux.Mux
+	dns      *dns.Server
+
+	names    sync.Mutex  // orders changes to names
+	domains  []string    // guarded by names
+	resolves atomic.Bool // the system asks us about domains
 
 	ops sync.Mutex // serialises user operations
 
@@ -60,6 +67,12 @@ func Open(dir string, insecure bool) (*Daemon, error) {
 		return nil, err
 	}
 	d.mux = mux.New(d.iface.device())
+	d.dns, err = dns.NewServer(mtu, func(b []byte) { d.mux.Reply(b) })
+	if err != nil {
+		d.iface.device().Close()
+		return nil, err
+	}
+	d.mux.Serve(dns.Address, d.dns.Deliver)
 	for _, l := range d.state.Links {
 		if l.Up {
 			if _, err := d.start(l); err != nil {
@@ -80,6 +93,7 @@ func (d *Daemon) Close() error {
 	for _, l := range links {
 		d.stop(l)
 	}
+	d.dns.Close()
 	return d.iface.device().Close()
 }
 
@@ -114,9 +128,15 @@ func (d *Daemon) stop(l *link) {
 	d.mu.Unlock()
 }
 
+// occupied lists prefixes that networks must not take on this host.
+func (d *Daemon) occupied() ([]netip.Prefix, error) {
+	taken, err := d.iface.occupied()
+	return append(taken, netip.PrefixFrom(dns.Address, 32)), err
+}
+
 // attach reserves a local prefix for a network and connects it to the interface.
 func (d *Daemon) attach(l *link, self netip.Addr, real netip.Prefix) (*mux.Port, netip.Prefix, error) {
-	taken, err := d.iface.occupied()
+	taken, err := d.occupied()
 	if err != nil {
 		return nil, netip.Prefix{}, err
 	}
@@ -158,7 +178,7 @@ func isRoutable(p netip.Prefix) bool {
 // reserveRoutes chooses how this host will see the subnets of a network. Subnets
 // that find no place are left out.
 func (d *Daemon) reserveRoutes(l *link, network netip.Prefix, subnets []netip.Prefix) (out []mux.Route, err error) {
-	taken, err := d.iface.occupied()
+	taken, err := d.occupied()
 	if err != nil {
 		return nil, err
 	}
@@ -486,15 +506,18 @@ type PeerStatus struct {
 }
 
 type Status struct {
-	Network string        `json:"network"`
-	Server  string        `json:"server"`
-	Email   string        `json:"email"`
-	IP      netip.Addr    `json:"ip"`
-	Local   netip.Prefix  `json:"local"`
-	Real    netip.Prefix  `json:"real"` // differs from local if remapped
-	Error   string        `json:"error,omitempty"`
-	Peers   []PeerStatus  `json:"peers"`
-	Routes  []RouteStatus `json:"routes"`
+	Network string       `json:"network"`
+	Server  string       `json:"server"`
+	Email   string       `json:"email"`
+	IP      netip.Addr   `json:"ip"`
+	Local   netip.Prefix `json:"local"`
+	Real    netip.Prefix `json:"real"` // differs from local if remapped
+	Error   string       `json:"error,omitempty"`
+	// Names of devices end with Domain. The system may not know them, see DNS.
+	Domain string        `json:"domain,omitempty"`
+	DNS    bool          `json:"dns"`
+	Peers  []PeerStatus  `json:"peers"`
+	Routes []RouteStatus `json:"routes"`
 	// Shared subnets are in use by the network; Offered ones wait for its admin.
 	Shared  []netip.Prefix `json:"shared"`
 	Offered []netip.Prefix `json:"offered"`
@@ -522,6 +545,9 @@ func (t *tunnel) status() Status {
 		s.Error = err.Error()
 	}
 	s.Routes, s.Shared, s.Offered = t.routes, t.shared, t.offered
+	if t.zone != nil {
+		s.Domain, s.DNS = t.zone.Domain(), t.d.resolves.Load()
+	}
 	for key, p := range t.peers {
 		st := stats[key]
 		if p.conn == nil { // attached to this gateway

@@ -6,7 +6,7 @@ dc() { docker compose "$@"; }
 finish() {
   code=$?
   rm -f "$JAR" "$SIGNIN"
-  [ $code = 0 ] || dc logs --tail 20 alice bob carol coordinator api-internal proxy || true
+  [ $code = 0 ] || dc logs --tail 20 alice bob carol laptop coordinator api-internal proxy || true
   [ -z "${KEEP:-}" ] || exit $code # KEEP=1 leaves the containers for debugging
   dc --profile admin-vpn --profile gate down -t 2 >/dev/null 2>&1 || true
   exit $code
@@ -110,6 +110,44 @@ retry on alice wget -T 2 -qO- http://172.31.252.50/name
 [ "$(on alice wget -qO- http://172.31.252.50/name)" = printer ] || die "the shared subnet"
 on alice ping -c1 -W2 172.31.252.50 >/dev/null || die "ping into the shared subnet"
 sitka alice status | grep through
+
+step "names"
+record() { api POST "/organizations/$1/dns-records" "{\"network_id\":\"$2\",\"name\":\"$3\",\"ip\":\"$4\"}" >/dev/null; }
+record "$ORG1" "$NET1" printer 172.31.252.50
+record "$ORG1" "$NET1" git 10.7.0.1; record "$ORG2" "$NET2" git 10.7.0.1
+resolve() { on "$1" nslookup -type=a "$2" 100.127.255.53 2>&1 | awk '/^Name:/ {f = 1} f && /^Address/ {print $NF}'; }
+named() { [ "$(resolve "$1" "$2")" = "$3" ]; }
+refused() { grep -q "$2" <<<"$(on alice nslookup -type=a "$1" 100.127.255.53 2>&1)"; }
+api GET "/organizations/$ORG1/nodes" | jq -e 'any(.name == "bob" and .dns_name == "bob-bob")' >/dev/null || die "names in the panel"
+retry named alice git.office.second.sitka 100.64.0.1
+retry named alice git.office.first.sitka 10.7.0.1
+while read -r node name want; do
+  named "$node" "$name" "$want" || die "$name on $node is $(resolve "$node" "$name"), not $want"
+done <<END
+alice mikrotik.office $MIK
+alice bob-bob.office 10.7.0.1
+alice carol-carol.office 100.64.0.1
+alice printer.office 172.31.252.50
+alice printer.office.sitka 172.31.252.50
+bob printer.office 172.31.252.50
+carol git.office 10.7.0.1
+END
+refused git.office SERVFAIL || die "a name with two meanings was answered"
+refused none.office NXDOMAIN || die "an unknown name"
+refused example.com REFUSED || die "a name of the internet was answered"
+sitka alice status | grep -q 'names end with .office, but' || die "status does not tell that names are not in use"
+login laptop alice@home.example; sitka laptop up office
+lookup() { on laptop getent -s resolve ahostsv4 "$1" | awk 'NR == 1 {print $1}'; } # as programs do
+looked_up() { [ "$(lookup "$1")" = "$2" ]; }
+retry looked_up printer.office 172.31.252.50
+looked_up mikrotik.office.sitka "$MIK" || die "names in programs"
+on laptop resolvectl domain sitka0; on laptop resolvectl default-route sitka0 | grep -q no || die "all queries go to the VPN"
+sitka laptop status | grep -q 'names end with .office$' || die "status of names"
+sitka laptop down office
+on laptop resolvectl domain sitka0 | grep -q office && die "domains are left after disconnecting"
+sitka laptop up office >/dev/null
+retry looked_up bob-bob.office 10.7.0.1 # the first network again
+sitka laptop down office
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":true}' >/dev/null
 hidden() { ! sitka alice status | grep -q bob@example.com && ! on alice ping -c1 -W1 10.7.0.1; }
 retry hidden

@@ -1,10 +1,14 @@
 package daemon
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os/exec"
+	"time"
 
 	"github.com/vishvananda/netlink"
 	"golang.zx2c4.com/wireguard/tun"
@@ -49,7 +53,11 @@ func (i *linuxIface) addr(self netip.Addr) *netlink.Addr {
 }
 
 func (i *linuxIface) route(self netip.Addr, p netip.Prefix) *netlink.Route {
-	return &netlink.Route{LinkIndex: i.link.Attrs().Index, Dst: ipNet(p), Src: self.AsSlice(), Scope: netlink.SCOPE_LINK}
+	r := &netlink.Route{LinkIndex: i.link.Attrs().Index, Dst: ipNet(p), Scope: netlink.SCOPE_LINK}
+	if self.IsValid() {
+		r.Src = self.AsSlice()
+	}
+	return r
 }
 
 func (i *linuxIface) device() tun.Device { return i.dev }
@@ -76,6 +84,31 @@ func (i *linuxIface) addRoute(self netip.Addr, p netip.Prefix) error {
 
 func (i *linuxIface) delRoute(self netip.Addr, p netip.Prefix) error {
 	return netlink.RouteDel(i.route(self, p))
+}
+
+// setDNS configures systemd-resolved, which forgets it together with the interface.
+func (i *linuxIface) setDNS(server netip.Addr, domains []string) error {
+	run := func(args ...string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "resolvectl", args...).CombinedOutput()
+		if errors.Is(err, exec.ErrNotFound) {
+			return errors.New("systemd-resolved is not available")
+		}
+		if err != nil {
+			return fmt.Errorf("resolvectl %s: %w: %s", args[0], err, bytes.TrimSpace(out))
+		}
+		return nil
+	}
+	if len(domains) == 0 {
+		return run("revert", i.name())
+	}
+	routing := []string{"domain", i.name()}
+	for _, d := range domains {
+		routing = append(routing, "~"+d) // only for lookups, not for completing names
+	}
+	// Domains go first: a server without them would get every query.
+	return errors.Join(run(routing...), run("default-route", i.name(), "false"), run("dnssec", i.name(), "no"), run("dns", i.name(), server.String()))
 }
 
 func (i *linuxIface) occupied() ([]netip.Prefix, error) {

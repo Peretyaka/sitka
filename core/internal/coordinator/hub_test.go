@@ -58,6 +58,7 @@ func (f *fakeAPI) GetNetworkSnapshot(context.Context, *connect.Request[pb.GetNet
 			node.UserEmail = ""
 		}
 		s.Nodes = append(s.Nodes, node)
+		s.Records = append(s.Records, &pb.DnsRecord{Name: n, NodeId: n})
 	}
 	return connect.NewResponse(&pb.GetNetworkSnapshotResponse{Snapshot: s}), nil
 }
@@ -196,7 +197,9 @@ func TestHub(t *testing.T) {
 	api.mu.Unlock()
 	b, c = join("b", "b"), join("c", "c")
 	must(a2.until(online("a", "c")))
-	must(b.until(online("b", "c")))
+	must(b.until(func(m *pb.ConnectResponse) bool {
+		return online("b", "c")(m) && len(m.GetSnapshot().Records) == 2
+	}))
 	must(c.until(online("a", "b", "c")))
 
 	// An outage of the api must not look like a refusal.

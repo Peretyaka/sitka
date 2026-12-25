@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Form } from '@sitka/ui';
 import { DangerButton, date, Links, Log, Table, useData } from './common';
 import type { SectionProps } from './panel';
-import type { Device, EnrollmentKey, Group, LogEntry, Member, Network, Role, Route } from './types';
+import type { Device, EnrollmentKey, Group, DnsRecord, LogEntry, Member, Network, Role, Route } from './types';
 
 export function Members({ org, me }: SectionProps) {
   const { data, change, busy, error } = useData<{ members: Member[] }>({ members: `${org}/members` });
@@ -113,10 +113,10 @@ export function Devices({ org }: SectionProps) {
       </p>
       <Alert>{error}</Alert>
       {data && (
-        <Table head={['Device', 'Network', 'Address', 'Owner', 'Added', '']} empty="No devices.">
+        <Table head={['Device', 'DNS name', 'Network', 'Address', 'Owner', 'Added', '']} empty="No devices.">
           {data.devices.map((d) => (
             <tr key={d.id}>
-              <td>{d.name}</td><td>{d.network}</td><td><code>{d.ip}</code></td>
+              <td>{d.name}</td><td>{d.dns_name}</td><td>{d.network}</td><td><code>{d.ip}</code></td>
               <td>{d.user ?? (d.gateway ? `WireGuard through ${d.gateway}` : `key ${d.key}`)}{!d.has_access && <span className="muted"> (no access)</span>}</td><td>{date(d.created_at)}</td>
               <td className="actions">
                 <DangerButton disabled={busy} confirm={`Remove ${d.name} from ${d.network}?`} onClick={() => change('DELETE', `${org}/nodes/${d.id}`)}>Remove</DangerButton>
@@ -189,6 +189,34 @@ export function Routes({ org }: SectionProps) {
             <tr key={r.id}>
               <td><code>{r.cidr}</code></td><td>{r.network}</td><td>{r.node}</td>
               <td className="actions"><DangerButton disabled={busy} confirm={`Remove the route to ${r.cidr}?`} onClick={() => change('DELETE', `${org}/routes/${r.id}`)}>Remove</DangerButton></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </>
+  );
+}
+
+export function Names({ org }: SectionProps) {
+  const { data, change, busy, error } = useData<{ records: DnsRecord[]; networks: Network[] }>({ records: `${org}/dns-records`, networks: `${org}/networks` });
+  return (
+    <>
+      <p className="muted">
+        In a network called “office” the name <code>git</code> works as <code>git.office</code>. If a person’s other networks have the same name, or the network is called like a real domain, such as “dev”, the full name works: <code>git.dev.acme.sitka</code>, where “acme” is the organization. Devices have names already, see Devices; add others here, such as hosts behind a route.
+      </p>
+      <Alert>{error}</Alert>
+      <Form className="card row" onSubmit={(values) => change('POST', `${org}/dns-records`, values)}>
+        <label>Name<input name="name" placeholder="git" required /></label>
+        <label>Network<select name="network_id" required>{data?.networks.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></label>
+        <label>Address<input name="ip" placeholder="192.168.10.5" required /></label>
+        <button className="primary" disabled={busy || !data?.networks.length}>Add name</button>
+      </Form>
+      {data && (
+        <Table head={['Name', 'Network', 'Address', '']} empty="No names added.">
+          {data.records.map((r) => (
+            <tr key={r.id}>
+              <td>{r.name}</td><td>{r.network}</td><td><code>{r.ip}</code></td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Remove the name ${r.name}?`} onClick={() => change('DELETE', `${org}/dns-records/${r.id}`)}>Remove</DangerButton></td>
             </tr>
           ))}
         </Table>

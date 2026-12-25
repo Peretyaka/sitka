@@ -33,6 +33,11 @@ const peerInput = z.object({
   public_key: wireguardKey.optional(),
 });
 
+const recordInput = z.object({
+  network_id: z.uuid(), ip: z.ipv4(),
+  name: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, 'use letters a-z, digits and hyphens, without dots'),
+});
+
 function newKeyPair() {
   const { publicKey, privateKey } = generateKeyPairSync('x25519');
   const raw = (value: string | undefined) => Buffer.from(value!, 'base64url').toString('base64');
@@ -99,6 +104,42 @@ export class RoutingController {
         .returning(['id', 'cidr', 'node_id']).executeTakeFirst();
       if (!row) throw new NotFoundException('not found');
       await audit(tx, user, org, 'route.delete', row);
+    });
+    return {};
+  }
+
+  @Get('dns-records') async records(@CurrentUser() user: User, @Param('org') org: string) {
+    await managerRole(this.db, user, org);
+    return this.db.selectFrom('network_records').innerJoin('networks', 'networks.id', 'network_id')
+      .select(['network_records.id', 'network_records.name', 'ip', 'networks.name as network'])
+      .where('organization_id', '=', org).orderBy('networks.name').orderBy('network_records.name').execute();
+  }
+
+  @Post('dns-records')
+  async addRecord(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(recordInput)) input: z.infer<typeof recordInput>) {
+    await managerRole(this.db, user, org);
+    return this.db.transaction().execute(async (tx) => {
+      const network = await tx.selectFrom('networks').select('cidr').where('id', '=', input.network_id).where('organization_id', '=', org).executeTakeFirst();
+      if (!network) throw new NotFoundException('not found');
+      const routes = await tx.selectFrom('network_routes').select('cidr').where('network_id', '=', input.network_id).execute();
+      if (![network, ...routes].some((r) => overlaps(r.cidr, `${input.ip}/32`))) {
+        throw new ConflictException('this address is not in the network or its routes; add a route first');
+      }
+      const { id } = await tx.insertInto('network_records').values(input).returning('id').executeTakeFirstOrThrow();
+      await audit(tx, user, org, 'dns.create', { id, ...input });
+      return { id };
+    });
+  }
+
+  @Delete('dns-records/:id')
+  async removeRecord(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
+    await managerRole(this.db, user, org);
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.deleteFrom('network_records').where('id', '=', id)
+        .where('network_id', 'in', tx.selectFrom('networks').select('id').where('organization_id', '=', org))
+        .returning(['id', 'name', 'ip']).executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await audit(tx, user, org, 'dns.delete', row);
     });
     return {};
   }

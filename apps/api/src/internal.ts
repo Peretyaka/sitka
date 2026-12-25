@@ -8,6 +8,7 @@ import type { NextFunction, Request, Response } from 'express';
 import pg from 'pg';
 import { findMachine, hashToken } from './auth.js';
 import type { Db } from './db.js';
+import { networkNames, toLabel } from './dns.js';
 import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
 
 const HEARTBEAT_MS = 15_000;
@@ -119,8 +120,9 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
   },
 
   async getNetworkSnapshot({ networkId }) {
-    const network = UUID.test(networkId) && await db.selectFrom('networks').select(['id', 'name', 'cidr', 'isolated'])
-      .where('id', '=', networkId).executeTakeFirst();
+    const network = UUID.test(networkId) && await db.selectFrom('networks').innerJoin('organizations', 'organizations.id', 'organization_id')
+      .select(['networks.id', 'networks.name', 'cidr', 'isolated', 'organizations.name as organization'])
+      .where('networks.id', '=', networkId).executeTakeFirst();
     if (!network) throw new ConnectError('no such network', Code.NotFound);
     const nodes = await db.selectFrom('active_nodes').selectAll()
       .where('network_id', '=', networkId).orderBy('ip').execute();
@@ -128,6 +130,8 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
     return {
       snapshot: {
         networkId: network.id, name: network.name, cidr: network.cidr, isolated: network.isolated,
+        dnsName: toLabel(network.name) || `net-${network.id.slice(0, 8)}`, organizationDnsName: toLabel(network.organization) || 'org',
+        records: await networkNames(db, networkId),
         nodes: nodes.map((n) => ({
           id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,
           routes: routes.filter((r) => r.node_id === n.id).map((r) => r.cidr),

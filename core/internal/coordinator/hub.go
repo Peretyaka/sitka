@@ -251,7 +251,12 @@ func (h *Hub) view(c *peerConn) *pb.NetworkSnapshot {
 	person := func(n *pb.Node) bool { return n.UserEmail != "" }
 	if s.Isolated && slices.ContainsFunc(s.Nodes, func(n *pb.Node) bool { return n.Id == c.node && person(n) }) {
 		// Neither side learns the other's key, so they cannot connect.
-		s.Nodes = slices.DeleteFunc(s.Nodes, func(n *pb.Node) bool { return n.Id != c.node && person(n) })
+		hidden := map[string]bool{}
+		s.Nodes = slices.DeleteFunc(s.Nodes, func(n *pb.Node) bool {
+			hidden[n.Id] = n.Id != c.node && person(n)
+			return hidden[n.Id]
+		})
+		s.Records = slices.DeleteFunc(s.Records, func(r *pb.DnsRecord) bool { return hidden[r.NodeId] })
 	}
 	for _, node := range s.Nodes {
 		id := node.Id

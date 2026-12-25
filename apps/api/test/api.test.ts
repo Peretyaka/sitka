@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { Code, ConnectError, createClient, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-node';
 import { sql } from 'kysely';
+import { toLabel } from '../src/dns.js';
 import { AccessService, type WatchChangesResponse } from '../src/gen/sitka/v1/coordinator_pb.js';
 import { freeIp, parseCidr } from '../src/ip.js';
 import { adm, adminLogin, call, int, key, login, owner, password, pub, publicDb, setup } from './helpers.js';
@@ -238,6 +239,20 @@ test('routes, gateways and isolation', async () => {
   assert.deepEqual(snapshot.nodes.map((n) => [n.name, n.routes, n.gatewayNodeId, n.gatewayPort]), [
     ['server', ['192.168.10.0/24'], '', 0], ['gate', [], '', 51820], ['router', ['192.168.88.0/24'], gate, 0], ['second', [], gate, 0],
   ]);
+  const record = (name: string, ip: string, want?: number) => call(adm, root, 'POST', `${org}/dns-records`, { network_id: net, name, ip }, want);
+  await record('git', '192.168.10.5');
+  await record('Git', '10.4.0.1', 409);
+  await record('a.b', '10.4.0.1', 400);
+  await record('bank', '8.8.8.8', 409);
+  // A person cannot take a server's name by calling a laptop so.
+  await call(adm, root, 'PUT', `${org}/network-users/${net}/${me.id}`);
+  const token = await login('root@example.com');
+  for (const name of ['git', 'server', 'server']) await call(pub, token, 'POST', `/v1/networks/${net}/join`, { name, public_key: key() });
+  const named = await nodes();
+  assert.equal(named.dnsName, 'sites');
+  assert.deepEqual(named.records.map((r) => r.name), ['git', 'server', 'gate', 'router', 'second', 'git-root', 'server-root', 'server-root-2']);
+  await call(adm, root, 'DELETE', `${org}/network-users/${net}/${me.id}`);
+
   await call(adm, root, 'DELETE', `${org}/routes/${routeId}`);
   await call(adm, root, 'DELETE', `${org}/nodes/${gate}`); // takes its devices and their routes along
   assert.deepEqual((await nodes()).nodes.map((n) => [n.name, n.routes]), [['server', []]]);
@@ -257,6 +272,9 @@ test('concurrent joins get distinct addresses', async () => {
 });
 
 test('addresses', () => {
+  assert.equal(toLabel('Офіс № 2 – Київ'), 'ofis-no-2-kyiv');
+  assert.equal(toLabel('Zoë’s MacBook.local'), 'zoes-macbook-local');
+  assert.equal(toLabel('办公室'), '');
   assert.equal(parseCidr('10.7.3.9/16'), '10.7.0.0/16');
   assert.equal(parseCidr('192.168.1.130/25'), '192.168.1.128/25');
   for (const bad of ['10.0.0.0/31', '10.0.0.0/7', '300.0.0.0/8', '10.0.0/8', '::/64']) assert.equal(parseCidr(bad), undefined);

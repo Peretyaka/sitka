@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file sitka/v1/coordinator.proto.
  */
 export const file_sitka_v1_coordinator: GenFile = /*@__PURE__*/
-  fileDesc("ChpzaXRrYS92MS9jb29yZGluYXRvci5wcm90bxIIc2l0a2EudjEiowEKBE5vZGUSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgp1c2VyX2VtYWlsGAMgASgJEhIKCnB1YmxpY19rZXkYBCABKAwSCgoCaXAYBSABKAkSDgoGb25saW5lGAYgASgIEg4KBnJvdXRlcxgHIAMoCRIXCg9nYXRld2F5X25vZGVfaWQYCCABKAkSFAoMZ2F0ZXdheV9wb3J0GAkgASgNInIKD05ldHdvcmtTbmFwc2hvdBISCgpuZXR3b3JrX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEY2lkchgDIAEoCRIdCgVub2RlcxgEIAMoCzIOLnNpdGthLnYxLk5vZGUSEAoIaXNvbGF0ZWQYBSABKAgiJwoFSGVsbG8SDQoFdG9rZW4YASABKAkSDwoHbm9kZV9pZBgCIAEoCSIqCgZTaWduYWwSDwoHbm9kZV9pZBgBIAEoCRIPCgdwYXlsb2FkGAIgASgMIgsKCUtlZXBhbGl2ZSKLAQoOQ29ubmVjdFJlcXVlc3QSIAoFaGVsbG8YASABKAsyDy5zaXRrYS52MS5IZWxsb0gAEiIKBnNpZ25hbBgCIAEoCzIQLnNpdGthLnYxLlNpZ25hbEgAEigKCWtlZXBhbGl2ZRgDIAEoCzITLnNpdGthLnYxLktlZXBhbGl2ZUgAQgkKB21lc3NhZ2UiRwoFUmVsYXkSDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgNEhAKCHVzZXJuYW1lGAMgASgJEhAKCHBhc3N3b3JkGAQgASgJIpEBCg9Db25uZWN0UmVzcG9uc2USIAoFcmVsYXkYASABKAsyDy5zaXRrYS52MS5SZWxheUgAEi0KCHNuYXBzaG90GAIgASgLMhkuc2l0a2EudjEuTmV0d29ya1NuYXBzaG90SAASIgoGc2lnbmFsGAMgASgLMhAuc2l0a2EudjEuU2lnbmFsSABCCQoHbWVzc2FnZSI1ChNBdXRoZW50aWNhdGVSZXF1ZXN0Eg0KBXRva2VuGAEgASgJEg8KB25vZGVfaWQYAiABKAkibgoUQXV0aGVudGljYXRlUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCRISCgpuZXR3b3JrX2lkGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIi8KGUdldE5ldHdvcmtTbmFwc2hvdFJlcXVlc3QSEgoKbmV0d29ya19pZBgBIAEoCSJJChpHZXROZXR3b3JrU25hcHNob3RSZXNwb25zZRIrCghzbmFwc2hvdBgBIAEoCzIZLnNpdGthLnYxLk5ldHdvcmtTbmFwc2hvdCIVChNXYXRjaENoYW5nZXNSZXF1ZXN0IlQKFFdhdGNoQ2hhbmdlc1Jlc3BvbnNlEgsKA2FsbBgBIAEoCBITCgtuZXR3b3JrX2lkcxgCIAMoCRIaChJjbG9zZWRfc2Vzc2lvbl9pZHMYAyADKAkyWAoSQ29vcmRpbmF0b3JTZXJ2aWNlEkIKB0Nvbm5lY3QSGC5zaXRrYS52MS5Db25uZWN0UmVxdWVzdBoZLnNpdGthLnYxLkNvbm5lY3RSZXNwb25zZSgBMAEykAIKDUFjY2Vzc1NlcnZpY2USTQoMQXV0aGVudGljYXRlEh0uc2l0a2EudjEuQXV0aGVudGljYXRlUmVxdWVzdBoeLnNpdGthLnYxLkF1dGhlbnRpY2F0ZVJlc3BvbnNlEl8KEkdldE5ldHdvcmtTbmFwc2hvdBIjLnNpdGthLnYxLkdldE5ldHdvcmtTbmFwc2hvdFJlcXVlc3QaJC5zaXRrYS52MS5HZXROZXR3b3JrU25hcHNob3RSZXNwb25zZRJPCgxXYXRjaENoYW5nZXMSHS5zaXRrYS52MS5XYXRjaENoYW5nZXNSZXF1ZXN0Gh4uc2l0a2EudjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwAUIcWhpzaXRrYS9nZW4vc2l0a2EvdjE7c2l0a2F2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChpzaXRrYS92MS9jb29yZGluYXRvci5wcm90bxIIc2l0a2EudjEiowEKBE5vZGUSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgp1c2VyX2VtYWlsGAMgASgJEhIKCnB1YmxpY19rZXkYBCABKAwSCgoCaXAYBSABKAkSDgoGb25saW5lGAYgASgIEg4KBnJvdXRlcxgHIAMoCRIXCg9nYXRld2F5X25vZGVfaWQYCCABKAkSFAoMZ2F0ZXdheV9wb3J0GAkgASgNIjYKCURuc1JlY29yZBIMCgRuYW1lGAEgASgJEgoKAmlwGAIgASgJEg8KB25vZGVfaWQYAyABKAkiyQEKD05ldHdvcmtTbmFwc2hvdBISCgpuZXR3b3JrX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEY2lkchgDIAEoCRIdCgVub2RlcxgEIAMoCzIOLnNpdGthLnYxLk5vZGUSEAoIaXNvbGF0ZWQYBSABKAgSEAoIZG5zX25hbWUYBiABKAkSHQoVb3JnYW5pemF0aW9uX2Ruc19uYW1lGAcgASgJEiQKB3JlY29yZHMYCCADKAsyEy5zaXRrYS52MS5EbnNSZWNvcmQiJwoFSGVsbG8SDQoFdG9rZW4YASABKAkSDwoHbm9kZV9pZBgCIAEoCSIqCgZTaWduYWwSDwoHbm9kZV9pZBgBIAEoCRIPCgdwYXlsb2FkGAIgASgMIgsKCUtlZXBhbGl2ZSKLAQoOQ29ubmVjdFJlcXVlc3QSIAoFaGVsbG8YASABKAsyDy5zaXRrYS52MS5IZWxsb0gAEiIKBnNpZ25hbBgCIAEoCzIQLnNpdGthLnYxLlNpZ25hbEgAEigKCWtlZXBhbGl2ZRgDIAEoCzITLnNpdGthLnYxLktlZXBhbGl2ZUgAQgkKB21lc3NhZ2UiRwoFUmVsYXkSDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgNEhAKCHVzZXJuYW1lGAMgASgJEhAKCHBhc3N3b3JkGAQgASgJIpEBCg9Db25uZWN0UmVzcG9uc2USIAoFcmVsYXkYASABKAsyDy5zaXRrYS52MS5SZWxheUgAEi0KCHNuYXBzaG90GAIgASgLMhkuc2l0a2EudjEuTmV0d29ya1NuYXBzaG90SAASIgoGc2lnbmFsGAMgASgLMhAuc2l0a2EudjEuU2lnbmFsSABCCQoHbWVzc2FnZSI1ChNBdXRoZW50aWNhdGVSZXF1ZXN0Eg0KBXRva2VuGAEgASgJEg8KB25vZGVfaWQYAiABKAkibgoUQXV0aGVudGljYXRlUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCRISCgpuZXR3b3JrX2lkGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIi8KGUdldE5ldHdvcmtTbmFwc2hvdFJlcXVlc3QSEgoKbmV0d29ya19pZBgBIAEoCSJJChpHZXROZXR3b3JrU25hcHNob3RSZXNwb25zZRIrCghzbmFwc2hvdBgBIAEoCzIZLnNpdGthLnYxLk5ldHdvcmtTbmFwc2hvdCIVChNXYXRjaENoYW5nZXNSZXF1ZXN0IlQKFFdhdGNoQ2hhbmdlc1Jlc3BvbnNlEgsKA2FsbBgBIAEoCBITCgtuZXR3b3JrX2lkcxgCIAMoCRIaChJjbG9zZWRfc2Vzc2lvbl9pZHMYAyADKAkyWAoSQ29vcmRpbmF0b3JTZXJ2aWNlEkIKB0Nvbm5lY3QSGC5zaXRrYS52MS5Db25uZWN0UmVxdWVzdBoZLnNpdGthLnYxLkNvbm5lY3RSZXNwb25zZSgBMAEykAIKDUFjY2Vzc1NlcnZpY2USTQoMQXV0aGVudGljYXRlEh0uc2l0a2EudjEuQXV0aGVudGljYXRlUmVxdWVzdBoeLnNpdGthLnYxLkF1dGhlbnRpY2F0ZVJlc3BvbnNlEl8KEkdldE5ldHdvcmtTbmFwc2hvdBIjLnNpdGthLnYxLkdldE5ldHdvcmtTbmFwc2hvdFJlcXVlc3QaJC5zaXRrYS52MS5HZXROZXR3b3JrU25hcHNob3RSZXNwb25zZRJPCgxXYXRjaENoYW5nZXMSHS5zaXRrYS52MS5XYXRjaENoYW5nZXNSZXF1ZXN0Gh4uc2l0a2EudjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwAUIcWhpzaXRrYS9nZW4vc2l0a2EvdjE7c2l0a2F2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message sitka.v1.Node
@@ -82,6 +82,35 @@ export const NodeSchema: GenMessage<Node> = /*@__PURE__*/
   messageDesc(file_sitka_v1_coordinator, 0);
 
 /**
+ * @generated from message sitka.v1.DnsRecord
+ */
+export type DnsRecord = Message<"sitka.v1.DnsRecord"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string ip = 2;
+   */
+  ip: string;
+
+  /**
+   * Вузол, якому належить ім'я. Порожньо для записів, доданих адміном.
+   *
+   * @generated from field: string node_id = 3;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message sitka.v1.DnsRecord.
+ * Use `create(DnsRecordSchema)` to create a new message.
+ */
+export const DnsRecordSchema: GenMessage<DnsRecord> = /*@__PURE__*/
+  messageDesc(file_sitka_v1_coordinator, 1);
+
+/**
  * @generated from message sitka.v1.NetworkSnapshot
  */
 export type NetworkSnapshot = Message<"sitka.v1.NetworkSnapshot"> & {
@@ -111,6 +140,23 @@ export type NetworkSnapshot = Message<"sitka.v1.NetworkSnapshot"> & {
    * @generated from field: bool isolated = 5;
    */
   isolated: boolean;
+
+  /**
+   * Мітки для імен: git.<мережа>, git.<мережа>.<організація>.sitka.
+   *
+   * @generated from field: string dns_name = 6;
+   */
+  dnsName: string;
+
+  /**
+   * @generated from field: string organization_dns_name = 7;
+   */
+  organizationDnsName: string;
+
+  /**
+   * @generated from field: repeated sitka.v1.DnsRecord records = 8;
+   */
+  records: DnsRecord[];
 };
 
 /**
@@ -118,7 +164,7 @@ export type NetworkSnapshot = Message<"sitka.v1.NetworkSnapshot"> & {
  * Use `create(NetworkSnapshotSchema)` to create a new message.
  */
 export const NetworkSnapshotSchema: GenMessage<NetworkSnapshot> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 1);
+  messageDesc(file_sitka_v1_coordinator, 2);
 
 /**
  * @generated from message sitka.v1.Hello
@@ -140,7 +186,7 @@ export type Hello = Message<"sitka.v1.Hello"> & {
  * Use `create(HelloSchema)` to create a new message.
  */
 export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 2);
+  messageDesc(file_sitka_v1_coordinator, 3);
 
 /**
  * Непрозорі для сервера дані встановлення прямого з'єднання. Від клієнта
@@ -165,7 +211,7 @@ export type Signal = Message<"sitka.v1.Signal"> & {
  * Use `create(SignalSchema)` to create a new message.
  */
 export const SignalSchema: GenMessage<Signal> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 3);
+  messageDesc(file_sitka_v1_coordinator, 4);
 
 /**
  * @generated from message sitka.v1.Keepalive
@@ -178,7 +224,7 @@ export type Keepalive = Message<"sitka.v1.Keepalive"> & {
  * Use `create(KeepaliveSchema)` to create a new message.
  */
 export const KeepaliveSchema: GenMessage<Keepalive> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 4);
+  messageDesc(file_sitka_v1_coordinator, 5);
 
 /**
  * @generated from message sitka.v1.ConnectRequest
@@ -213,7 +259,7 @@ export type ConnectRequest = Message<"sitka.v1.ConnectRequest"> & {
  * Use `create(ConnectRequestSchema)` to create a new message.
  */
 export const ConnectRequestSchema: GenMessage<ConnectRequest> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 5);
+  messageDesc(file_sitka_v1_coordinator, 6);
 
 /**
  * STUN і TURN (UDP та TCP) за однією адресою.
@@ -249,7 +295,7 @@ export type Relay = Message<"sitka.v1.Relay"> & {
  * Use `create(RelaySchema)` to create a new message.
  */
 export const RelaySchema: GenMessage<Relay> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 6);
+  messageDesc(file_sitka_v1_coordinator, 7);
 
 /**
  * @generated from message sitka.v1.ConnectResponse
@@ -284,7 +330,7 @@ export type ConnectResponse = Message<"sitka.v1.ConnectResponse"> & {
  * Use `create(ConnectResponseSchema)` to create a new message.
  */
 export const ConnectResponseSchema: GenMessage<ConnectResponse> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 7);
+  messageDesc(file_sitka_v1_coordinator, 8);
 
 /**
  * @generated from message sitka.v1.AuthenticateRequest
@@ -306,7 +352,7 @@ export type AuthenticateRequest = Message<"sitka.v1.AuthenticateRequest"> & {
  * Use `create(AuthenticateRequestSchema)` to create a new message.
  */
 export const AuthenticateRequestSchema: GenMessage<AuthenticateRequest> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 8);
+  messageDesc(file_sitka_v1_coordinator, 9);
 
 /**
  * @generated from message sitka.v1.AuthenticateResponse
@@ -333,7 +379,7 @@ export type AuthenticateResponse = Message<"sitka.v1.AuthenticateResponse"> & {
  * Use `create(AuthenticateResponseSchema)` to create a new message.
  */
 export const AuthenticateResponseSchema: GenMessage<AuthenticateResponse> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 9);
+  messageDesc(file_sitka_v1_coordinator, 10);
 
 /**
  * @generated from message sitka.v1.GetNetworkSnapshotRequest
@@ -350,7 +396,7 @@ export type GetNetworkSnapshotRequest = Message<"sitka.v1.GetNetworkSnapshotRequ
  * Use `create(GetNetworkSnapshotRequestSchema)` to create a new message.
  */
 export const GetNetworkSnapshotRequestSchema: GenMessage<GetNetworkSnapshotRequest> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 10);
+  messageDesc(file_sitka_v1_coordinator, 11);
 
 /**
  * @generated from message sitka.v1.GetNetworkSnapshotResponse
@@ -367,7 +413,7 @@ export type GetNetworkSnapshotResponse = Message<"sitka.v1.GetNetworkSnapshotRes
  * Use `create(GetNetworkSnapshotResponseSchema)` to create a new message.
  */
 export const GetNetworkSnapshotResponseSchema: GenMessage<GetNetworkSnapshotResponse> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 11);
+  messageDesc(file_sitka_v1_coordinator, 12);
 
 /**
  * @generated from message sitka.v1.WatchChangesRequest
@@ -380,7 +426,7 @@ export type WatchChangesRequest = Message<"sitka.v1.WatchChangesRequest"> & {
  * Use `create(WatchChangesRequestSchema)` to create a new message.
  */
 export const WatchChangesRequestSchema: GenMessage<WatchChangesRequest> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 12);
+  messageDesc(file_sitka_v1_coordinator, 13);
 
 /**
  * @generated from message sitka.v1.WatchChangesResponse
@@ -409,7 +455,7 @@ export type WatchChangesResponse = Message<"sitka.v1.WatchChangesResponse"> & {
  * Use `create(WatchChangesResponseSchema)` to create a new message.
  */
 export const WatchChangesResponseSchema: GenMessage<WatchChangesResponse> = /*@__PURE__*/
-  messageDesc(file_sitka_v1_coordinator, 13);
+  messageDesc(file_sitka_v1_coordinator, 14);
 
 /**
  * Клієнт <-> coordinator.

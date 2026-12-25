@@ -8,6 +8,7 @@ import { AdminLoginController, SecondFactorController } from './admin-auth.js';
 import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, email, hashPassword, newPassword, type User } from './auth.js';
 import { DB, type Database, type Db, type Role } from './db.js';
+import { networkNames } from './dns.js';
 import { Validate } from './http.js';
 import { parseCidr } from './ip.js';
 import { KeyController } from './keys.js';
@@ -148,12 +149,15 @@ export class OrganizationController {
   /** Devices of all networks, including those whose owner has lost access. */
   @Get('organizations/:org/nodes') async nodes(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
-    return this.db.selectFrom('nodes').innerJoin('networks', 'networks.id', 'nodes.network_id').leftJoin('users', 'users.id', 'nodes.user_id')
+    const nodes = await this.db.selectFrom('nodes').innerJoin('networks', 'networks.id', 'nodes.network_id').leftJoin('users', 'users.id', 'nodes.user_id')
       .leftJoin('active_nodes', 'active_nodes.id', 'nodes.id').leftJoin('enrollment_keys', 'enrollment_keys.id', 'nodes.enrollment_key_id')
       .leftJoin('nodes as gateway', 'gateway.id', 'nodes.gateway_id')
       .select(['nodes.id', 'nodes.name', 'nodes.ip', 'nodes.created_at', 'nodes.network_id', 'networks.name as network', 'users.email as user', 'enrollment_keys.name as key', 'nodes.endpoint', 'gateway.name as gateway'])
       .select((eb) => eb('active_nodes.id', 'is not', null).as('has_access'))
       .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('nodes.ip').execute();
+    const ids = [...new Set(nodes.map((n) => n.network_id))];
+    const names = new Map((await Promise.all(ids.map((id) => networkNames(this.db, id)))).flat().map((r) => [r.nodeId, r.name]));
+    return nodes.map((n) => ({ ...n, dns_name: names.get(n.id) ?? null }));
   }
 
   /** Removes a device and blocks its key, because clients register again on their own. */

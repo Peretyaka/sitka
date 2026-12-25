@@ -21,6 +21,7 @@ import (
 
 	pb "sitka/gen/sitka/v1"
 	"sitka/internal/client"
+	"sitka/internal/dns"
 	"sitka/internal/mux"
 	"sitka/internal/p2p"
 	"sitka/internal/share"
@@ -79,6 +80,7 @@ type tunnel struct {
 	routes  []RouteStatus
 	shared  []netip.Prefix
 	offered []netip.Prefix
+	zone    *dns.Zone
 }
 
 func (t *tunnel) run(ctx context.Context) {
@@ -226,7 +228,7 @@ func (t *tunnel) connect(cidr netip.Prefix) error {
 func (t *tunnel) disconnect() {
 	t.mu.Lock()
 	port, bind, dev, local, routes := t.port, t.bind, t.dev, t.local, t.routes
-	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice = nil, nil, nil, nil, nil, nil, nil, nil, nil
+	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice, t.zone = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
 	if dev == nil {
 		return
@@ -239,6 +241,7 @@ func (t *tunnel) disconnect() {
 	if err := t.d.iface.remove(port.Self(), local); err != nil {
 		slog.Warn("cleanup", "network", t.link.Label, "err", err)
 	}
+	t.d.updateNames()
 	dev.Close() // also closes the port
 	bind.RemoveAll()
 	t.listening = 0
@@ -329,7 +332,9 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 	notice = errors.Join(notice, t.applyRoutes(v))
 	t.mu.Lock()
 	t.behind, t.notice = v.behind, notice
+	t.zone = zone(s, mux.Route{Real: t.real, Local: t.local}, t.routes, t.shared)
 	t.mu.Unlock()
+	t.d.updateNames()
 	if notice != nil {
 		slog.Warn("network problem", "network", t.link.Label, "err", notice)
 	}
