@@ -27,6 +27,7 @@ const gatewayInput = z.object({
   endpoint: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[1-9]\d{0,4}$/, 'must be host:port')
     .refine((value) => Number(value.split(':')[1]) < 65536, 'must be host:port').nullable(),
 });
+const exitInput = z.object({ exit: z.boolean() });
 const peerInput = z.object({
   name: z.string().trim().min(1).max(100), gateway_id: z.uuid(),
   /** Without it a key pair is made here and the private key is returned once. */
@@ -154,6 +155,17 @@ export class RoutingController {
       }
       await tx.updateTable('nodes').set(input).where('id', '=', id).execute();
       await audit(tx, user, org, 'node.gateway', { id, name: node.name, ...input });
+      return {};
+    });
+  }
+
+  /** Lets people reach the internet through a device, or stops that. Its owner must allow it too. */
+  @Put('nodes/:id/exit')
+  setExit(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(exitInput)) input: z.infer<typeof exitInput>) {
+    return this.onNode(user, org, id, async (tx, node) => {
+      if (node.gateway_id) throw new ConflictException('only a device with Sitka can give internet access');
+      await tx.updateTable('nodes').set(input).where('id', '=', id).execute();
+      await audit(tx, user, org, 'node.exit', { id, name: node.name, ...input });
       return {};
     });
   }

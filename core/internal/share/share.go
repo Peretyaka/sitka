@@ -1,4 +1,5 @@
-// Package share gives peers access to a subnet next to this node.
+// Package share gives peers access to a subnet next to this node, or to the
+// internet through it.
 //
 // Connections are terminated in a userspace network stack and opened again from
 // this host. That needs no forwarding, firewall or NAT rules in the operating
@@ -8,10 +9,15 @@ package share
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +33,9 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 	"gvisor.dev/gvisor/pkg/waiter"
+
+	"sitka/internal/direct"
+	"sitka/internal/inet"
 )
 
 const (
@@ -35,7 +44,6 @@ const (
 	maxPending  = 1024 // TCP connections being opened
 	maxUDP      = 4096
 	maxPings    = 64
-	dialTimeout = 10 * time.Second
 	udpIdle     = 2 * time.Minute
 	pingTimeout = 5 * time.Second
 )
@@ -103,9 +111,52 @@ func (s *Share) Deliver(b []byte) {
 	pkt.DecRef()
 }
 
+// target decides where a connection to a really goes. The caller lets through only
+// shared subnets, which are private, and the internet.
+func target(a netip.AddrPort) (netip.AddrPort, error) {
+	if a.Addr() == inet.ExitDNS {
+		if a.Port() != 53 {
+			return a, errors.New("only names are served")
+		}
+		return nameserver()
+	}
+	if inet.Public(a.Addr()) && near(a.Addr()) {
+		return a, fmt.Errorf("%s is next to this device, not on the internet", a.Addr())
+	}
+	return a, nil
+}
+
+var interfaceAddrs = net.InterfaceAddrs
+
+// near reports addresses of this host and of networks it is connected to. Its
+// firewall would not stop connections that it makes to itself.
+func near(a netip.Addr) bool {
+	list, err := interfaceAddrs()
+	return err != nil || slices.ContainsFunc(list, func(n net.Addr) bool {
+		p, err := netip.ParsePrefix(n.String())
+		return err == nil && p.Contains(a)
+	})
+}
+
+// nameserver is what this host uses to look up names.
+func nameserver() (netip.AddrPort, error) {
+	b, err := os.ReadFile("/etc/resolv.conf")
+	for line := range strings.Lines(string(b)) {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == "nameserver" {
+			if a, err := netip.ParseAddr(f[1]); err == nil && a.Is4() {
+				return netip.AddrPortFrom(a, 53), nil
+			}
+		}
+	}
+	return netip.AddrPort{}, errors.Join(errors.New("this host has no IPv4 name server"), err)
+}
+
 func (s *Share) tcp(r *tcp.ForwarderRequest) {
-	d := net.Dialer{Timeout: dialTimeout}
-	out, err := d.DialContext(s.ctx, "tcp4", r.ID().Local.String())
+	to, err := target(r.ID().Local)
+	var out net.Conn
+	if err == nil {
+		out, err = direct.DialContext(s.ctx, "tcp4", to.String())
+	}
 	if err != nil {
 		slog.Debug("share", "err", err)
 		r.Complete(true) // the peer sees a refused connection
@@ -144,7 +195,11 @@ func (s *Share) openUDP(r *udp.ForwarderRequest) bool {
 	go func() {
 		defer func() { <-s.udp }()
 		defer in.Close()
-		out, err := net.Dial("udp4", r.ID().Local.String())
+		to, err := target(r.ID().Local)
+		if err != nil {
+			return
+		}
+		out, err := direct.DialContext(s.ctx, "udp4", to.String())
 		if err != nil {
 			return
 		}
@@ -187,10 +242,14 @@ func (s *Share) ping(b []byte) {
 		return
 	}
 	src, dst := [4]byte(b[12:16]), [4]byte(b[16:20])
+	if a := netip.AddrFrom4(dst); a == inet.ExitDNS || inet.Public(a) && near(a) {
+		<-s.pings
+		return
+	}
 	echo := m.Body.(*icmp.Echo) // ParseMessage copies the data
 	go func() {
 		defer func() { <-s.pings }()
-		c, err := icmp.ListenPacket("udp4", "0.0.0.0") // needs no privileges
+		c, err := direct.ListenPing()
 		if err != nil {
 			slog.Debug("share", "err", err)
 			return

@@ -38,8 +38,9 @@ func zone(s *pb.NetworkSnapshot, network mux.Route, routes []RouteStatus, shared
 	return z
 }
 
-// updateNames gives the resolver the names of all connected networks and tells
-// the system which domains to ask it about.
+// updateNames applies everything that depends on several networks: it gives the resolver the names of all connected networks and tells
+// the system which domains to ask it about, and
+// directs internet traffic.
 func (d *Daemon) updateNames() {
 	d.names.Lock()
 	defer d.names.Unlock()
@@ -61,6 +62,9 @@ func (d *Daemon) updateNames() {
 	}
 	d.dns.Set(zones)
 	domains := dns.Domains(zones)
+	if d.updateExit() {
+		domains = append(domains, ".") // names of the internet are looked up at the exit
+	}
 	if len(domains) > 0 {
 		// Linux drops all routes of an interface with its last address.
 		if err := d.iface.addRoute(netip.Addr{}, netip.PrefixFrom(dns.Address, 32)); err != nil {

@@ -135,7 +135,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
         nodes: nodes.map((n) => ({
           id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,
           routes: routes.filter((r) => r.node_id === n.id).map((r) => r.cidr),
-          gatewayNodeId: n.gateway_id ?? '', gatewayPort: Number(n.endpoint?.split(':')[1] ?? 0),
+          gatewayNodeId: n.gateway_id ?? '', gatewayPort: Number(n.endpoint?.split(':')[1] ?? 0), exit: n.exit,
         })),
       },
     };

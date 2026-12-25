@@ -81,6 +81,9 @@ type tunnel struct {
 	shared  []netip.Prefix
 	offered []netip.Prefix
 	zone    *dns.Zone
+	exits   []*pb.Node // may carry internet traffic
+	exiting bool       // one of them does so for this host
+	gives   bool       // this device does so for others
 }
 
 func (t *tunnel) run(ctx context.Context) {
@@ -229,6 +232,7 @@ func (t *tunnel) disconnect() {
 	t.mu.Lock()
 	port, bind, dev, local, routes := t.port, t.bind, t.dev, t.local, t.routes
 	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice, t.zone = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+	t.exits, t.exiting, t.gives = nil, false, false
 	t.mu.Unlock()
 	if dev == nil {
 		return
@@ -270,9 +274,17 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 	if err != nil {
 		return err
 	}
+	t.d.mu.Lock()
+	exit := t.link.Exit
+	t.d.mu.Unlock()
+	exiting := false
 	seen := map[string]bool{}
 	for _, w := range v.peers {
 		seen[w.key] = true
+		if w.node.Exit && w.node.Id == exit {
+			exiting = true
+			w.allowed = append(w.allowed, everything)
+		}
 		t.mu.Lock()
 		p := t.peers[w.key]
 		t.mu.Unlock()
@@ -329,7 +341,7 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 			t.listening = 0 // try again with the next snapshot
 		}
 	}
-	notice = errors.Join(notice, t.applyRoutes(v))
+	notice = errors.Join(notice, t.applyRoutes(v, exiting))
 	t.mu.Lock()
 	t.behind, t.notice = v.behind, notice
 	t.zone = zone(s, mux.Route{Real: t.real, Local: t.local}, t.routes, t.shared)
@@ -351,23 +363,30 @@ func (t *tunnel) removePeer(key string) error {
 }
 
 // applyRoutes makes subnets of other nodes reachable and serves our own.
-func (t *tunnel) applyRoutes(v *view) error {
+func (t *tunnel) applyRoutes(v *view, exiting bool) error {
 	t.d.mu.Lock()
 	allowed := slices.Clone(t.link.Share)
 	t.d.mu.Unlock()
 	var shared []netip.Prefix
+	// Sharing the internet does not include subnets, or the other way round.
+	internet := func(p netip.Prefix) bool { return p == everything }
+	gives := v.exit && slices.ContainsFunc(allowed, internet)
 	offered := slices.Clone(allowed)
+	if gives {
+		offered = slices.DeleteFunc(offered, internet)
+	}
+	allowed = slices.DeleteFunc(allowed, internet)
 	for _, r := range v.own {
 		if slices.ContainsFunc(allowed, func(a netip.Prefix) bool { return a.Bits() <= r.Bits() && a.Contains(r.Addr()) }) {
 			shared = append(shared, r)
-			offered = slices.DeleteFunc(offered, r.Overlaps)
+			offered = slices.DeleteFunc(offered, func(p netip.Prefix) bool { return !internet(p) && p.Overlaps(r) })
 		}
 	}
 	remote, problems := t.d.reserveRoutes(t.link, t.local, slices.SortedFunc(maps.Keys(v.via), netip.Prefix.Compare))
-	if len(shared) > 0 && t.share == nil {
+	if (gives || len(shared) > 0) && t.share == nil {
 		t.share = share.New(mtu, t.port.Send)
 	}
-	routes := mux.Routes{Remote: remote, Transit: v.transit, Shared: shared}
+	routes := mux.Routes{Remote: remote, Transit: v.transit, Shared: shared, Exit: gives, Default: exiting}
 	if t.share != nil {
 		routes.Deliver = t.share.Deliver
 	}
@@ -393,6 +412,7 @@ func (t *tunnel) applyRoutes(v *view) error {
 	}
 	t.mu.Lock()
 	t.routes, t.shared, t.offered = now, shared, offered
+	t.exits, t.exiting, t.gives = v.exits, exiting, gives
 	t.mu.Unlock()
 	return problems
 }

@@ -25,11 +25,16 @@ type link struct {
 	Routes map[netip.Prefix]netip.Prefix `json:"routes,omitempty"`
 	// Subnets next to this device that its owner lets the network use.
 	Share []netip.Prefix `json:"share,omitempty"`
+	// The node that carries internet traffic of this host; set in one link at most.
+	Exit     string `json:"exit,omitempty"`
+	ExitName string `json:"exit_name,omitempty"`
 }
 
 type state struct {
 	Accounts []client.Account `json:"accounts"`
 	Links    []*link          `json:"links"`
+	// Where servers were found last, see the package direct.
+	Addresses map[string]netip.Addr `json:"addresses,omitempty"`
 }
 
 func loadState(path string) (s state, err error) {

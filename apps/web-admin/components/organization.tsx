@@ -172,6 +172,7 @@ const nodeOption = (d: Device) => <option key={d.id} value={d.id}>{d.network} / 
 
 export function Routes({ org }: SectionProps) {
   const { data, change, busy, error } = useData<{ routes: Route[]; devices: Device[] }>({ routes: `${org}/routes`, devices: `${org}/nodes` });
+  const own = data?.devices.filter((d) => !d.gateway) ?? [];
   return (
     <>
       <p className="muted">
@@ -189,6 +190,24 @@ export function Routes({ org }: SectionProps) {
             <tr key={r.id}>
               <td><code>{r.cidr}</code></td><td>{r.network}</td><td>{r.node}</td>
               <td className="actions"><DangerButton disabled={busy} confirm={`Remove the route to ${r.cidr}?`} onClick={() => change('DELETE', `${org}/routes/${r.id}`)}>Remove</DangerButton></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <h2 style={{ marginTop: '1.5rem' }}>Internet access</h2>
+      <p className="muted">
+        People can send all their internet traffic through these devices: <code>sitka exit NETWORK DEVICE</code>. Allow it on the device too: <code>sitka share NETWORK internet</code>. Websites will see its address.
+      </p>
+      <Form className="card row" onSubmit={({ id }) => change('PUT', `${org}/nodes/${id}/exit`, { exit: true })}>
+        <label>Device<select name="id" required>{own.filter((d) => !d.exit).map(nodeOption)}</select></label>
+        <button className="primary" disabled={busy || own.every((d) => d.exit)}>Allow</button>
+      </Form>
+      {data && (
+        <Table head={['Device', 'Network', 'Owner', '']} empty="No device gives internet access.">
+          {own.filter((d) => d.exit).map((d) => (
+            <tr key={d.id}>
+              <td>{d.name}</td><td>{d.network}</td><td>{d.user ?? `key ${d.key}`}</td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Stop internet access through ${d.name}? People who use it stay offline until they turn it off.`} onClick={() => change('PUT', `${org}/nodes/${d.id}/exit`, { exit: false })}>Stop</DangerButton></td>
             </tr>
           ))}
         </Table>

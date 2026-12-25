@@ -152,7 +152,7 @@ export class OrganizationController {
     const nodes = await this.db.selectFrom('nodes').innerJoin('networks', 'networks.id', 'nodes.network_id').leftJoin('users', 'users.id', 'nodes.user_id')
       .leftJoin('active_nodes', 'active_nodes.id', 'nodes.id').leftJoin('enrollment_keys', 'enrollment_keys.id', 'nodes.enrollment_key_id')
       .leftJoin('nodes as gateway', 'gateway.id', 'nodes.gateway_id')
-      .select(['nodes.id', 'nodes.name', 'nodes.ip', 'nodes.created_at', 'nodes.network_id', 'networks.name as network', 'users.email as user', 'enrollment_keys.name as key', 'nodes.endpoint', 'gateway.name as gateway'])
+      .select(['nodes.id', 'nodes.name', 'nodes.ip', 'nodes.created_at', 'nodes.network_id', 'networks.name as network', 'users.email as user', 'enrollment_keys.name as key', 'nodes.endpoint', 'nodes.exit', 'gateway.name as gateway'])
       .select((eb) => eb('active_nodes.id', 'is not', null).as('has_access'))
       .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('nodes.ip').execute();
     const ids = [...new Set(nodes.map((n) => n.network_id))];

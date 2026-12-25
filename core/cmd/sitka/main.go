@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -27,7 +28,9 @@ const usage = `usage:
   sitka up NETWORK [EMAIL]      connect to a network; others stay connected
   sitka down NETWORK [EMAIL]    disconnect from a network
   sitka share NETWORK SUBNET    let a network use a subnet next to this device
-  sitka unshare NETWORK SUBNET  stop that
+  sitka unshare NETWORK SUBNET  stop that; SUBNET may also be the word internet
+  sitka exit NETWORK DEVICE     send internet traffic through a device
+  sitka exit off                send it directly again
   sitka status                  show connected networks and peers
 
 NETWORK is a name, organization/name, or id.`
@@ -122,6 +125,10 @@ func run(ctx context.Context, args []string) error {
 		return call(daemon.Request{Network: args[1], Email: strings.Join(args[2:], "")}, nil)
 	case (args[0] == "share" || args[0] == "unshare") && n == 2:
 		return call(daemon.Request{Network: args[1], Subnet: args[2]}, nil)
+	case args[0] == "exit" && n == 1 && args[1] == "off":
+		return call(daemon.Request{}, nil)
+	case args[0] == "exit" && n == 2:
+		return call(daemon.Request{Network: args[1], Device: args[2]}, nil)
 	case args[0] == "status" && n == 0:
 		var all []daemon.Status
 		if err := call(daemon.Request{}, &all); err != nil {
@@ -158,6 +165,14 @@ func run(ctx context.Context, args []string) error {
 				}
 				fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", p.IP, p.Name, p.User, state)
 			}
+			switch {
+			case s.Exit != "" && s.ExitReady:
+				fmt.Fprintf(tw, "  internet traffic goes through %s\n", s.Exit)
+			case s.Exit != "":
+				fmt.Fprintf(tw, "  internet traffic is blocked: %s is not connected; to go online directly, run: sitka exit off\n", s.Exit)
+			case len(s.Exits) > 0:
+				fmt.Fprintf(tw, "  internet access is possible through %s\n", strings.Join(s.Exits, ", "))
+			}
 			for _, r := range s.Routes {
 				as := ""
 				if r.Local != r.Real {
@@ -166,16 +181,24 @@ func run(ctx context.Context, args []string) error {
 				fmt.Fprintf(tw, "  %s through %s%s\n", r.Real, r.Via, as)
 			}
 			for _, p := range s.Shared {
-				fmt.Fprintf(tw, "  this device shares %s\n", p)
+				fmt.Fprintf(tw, "  this device shares %s\n", subnet(p))
 			}
 			for _, p := range s.Offered {
-				fmt.Fprintf(tw, "  %s is allowed here, but the administrator has not added the route\n", p)
+				fmt.Fprintf(tw, "  %s is allowed here, but the administrator has not allowed it in the panel\n", subnet(p))
 			}
 		}
 	default:
 		return errors.New(usage)
 	}
 	return nil
+}
+
+// subnet names what a device shares.
+func subnet(p netip.Prefix) string {
+	if p.Bits() == 0 {
+		return "internet access"
+	}
+	return p.String()
 }
 
 func remapped(s daemon.Status) string {

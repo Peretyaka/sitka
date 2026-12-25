@@ -39,6 +39,8 @@ message Node {
   string gateway_node_id = 8;
   // UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
   uint32 gateway_port = 9;
+  // Адмін дозволив вихід в інтернет через цей вузол.
+  bool exit = 10;
 }
 
 message DnsRecord {

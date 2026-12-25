@@ -22,7 +22,9 @@ import (
 
 	pb "sitka/gen/sitka/v1"
 	"sitka/internal/client"
+	"sitka/internal/direct"
 	"sitka/internal/dns"
+	"sitka/internal/inet"
 	"sitka/internal/mux"
 )
 
@@ -36,6 +38,7 @@ type Daemon struct {
 
 	names    sync.Mutex  // orders changes to names
 	domains  []string    // guarded by names
+	exitErr  error       // guarded by names
 	resolves atomic.Bool // the system asks us about domains
 
 	ops sync.Mutex // serialises user operations
@@ -73,6 +76,15 @@ func Open(dir string, insecure bool) (*Daemon, error) {
 		return nil, err
 	}
 	d.mux.Serve(dns.Address, d.dns.Deliver)
+	direct.Remember(d.state.Addresses, func(a map[string]netip.Addr) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.state.Addresses = a
+		if err := d.state.save(d.path); err != nil {
+			slog.Error("save state", "err", err)
+		}
+	})
+	d.updateNames() // blocks the internet at once if it must go through an exit
 	for _, l := range d.state.Links {
 		if l.Up {
 			if _, err := d.start(l); err != nil {
@@ -92,6 +104,10 @@ func (d *Daemon) Close() error {
 	d.mu.Unlock()
 	for _, l := range links {
 		d.stop(l)
+	}
+	direct.Remember(nil, nil)
+	if err := d.iface.clearExit(); err != nil {
+		slog.Error("restore internet access", "err", err)
 	}
 	d.dns.Close()
 	return d.iface.device().Close()
@@ -131,7 +147,7 @@ func (d *Daemon) stop(l *link) {
 // occupied lists prefixes that networks must not take on this host.
 func (d *Daemon) occupied() ([]netip.Prefix, error) {
 	taken, err := d.iface.occupied()
-	return append(taken, netip.PrefixFrom(dns.Address, 32)), err
+	return append(taken, netip.PrefixFrom(dns.Address, 32), netip.PrefixFrom(inet.ExitDNS, 32)), err
 }
 
 // attach reserves a local prefix for a network and connects it to the interface.
@@ -209,14 +225,18 @@ func (d *Daemon) reserveRoutes(l *link, network netip.Prefix, subnets []netip.Pr
 	return out, err
 }
 
-// Share lets a network use a subnet next to this device, or stops that. The
-// network's admin must also route the subnet to this device.
+// Share lets a network use a subnet next to this device, or "internet", or stops
+// that. The network's admin must also allow it.
 func (d *Daemon) Share(name, email, subnet string, on bool) error {
-	p, err := netip.ParsePrefix(subnet)
-	if err != nil || !isRoutable(p.Masked()) {
-		return fmt.Errorf("%q is not a private IPv4 subnet", subnet)
+	p := everything
+	if subnet != "internet" {
+		var err error
+		p, err = netip.ParsePrefix(subnet)
+		if err != nil || !isRoutable(p.Masked()) {
+			return fmt.Errorf("%q is not a private IPv4 subnet", subnet)
+		}
+		p = p.Masked()
 	}
-	p = p.Masked()
 	d.ops.Lock()
 	defer d.ops.Unlock()
 	l, err := d.find(name, email)
@@ -345,10 +365,12 @@ func (d *Daemon) Logout(ctx context.Context, server, email string) error {
 		slog.Warn("the server did not end the session", "server", a.Server, "err", err)
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.state.removeAccount(a.Server, a.Email)
 	d.state.Links = slices.DeleteFunc(d.state.Links, func(l *link) bool { return slices.Contains(links, l) })
-	return d.state.save(d.path)
+	err = d.state.save(d.path)
+	d.mu.Unlock()
+	d.updateNames()
+	return err
 }
 
 func (d *Daemon) Accounts() []client.Account {
@@ -434,18 +456,7 @@ func (d *Daemon) Up(ctx context.Context, name, email string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	select {
-	case err = <-t.first:
-	case <-ctx.Done():
-		err = ctx.Err()
-	case <-time.After(20 * time.Second):
-		err = errors.New("still connecting in the background")
-		t.mu.Lock()
-		if t.err != nil {
-			err = fmt.Errorf("%w: %w", err, t.err)
-		}
-		t.mu.Unlock()
-	}
+	err = t.wait(ctx)
 	if client.Denied(err) {
 		d.stop(l)
 		return Status{}, err
@@ -455,6 +466,24 @@ func (d *Daemon) Up(ctx context.Context, name, email string) (Status, error) {
 	saveErr := d.state.save(d.path)
 	d.mu.Unlock()
 	return t.status(), errors.Join(err, saveErr)
+}
+
+// wait returns once the network is up, refused or takes too long.
+func (t *tunnel) wait(ctx context.Context) error {
+	select {
+	case err := <-t.first:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(20 * time.Second):
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		err := errors.New("still connecting in the background")
+		if t.err != nil {
+			err = fmt.Errorf("%w: %w", err, t.err)
+		}
+		return err
+	}
 }
 
 // find returns the connected network the user means.
@@ -486,11 +515,13 @@ func (d *Daemon) Down(name, email string) error {
 	if err != nil {
 		return err
 	}
-	d.stop(l)
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	l.Up = false
-	return d.state.save(d.path)
+	l.Up, l.Exit, l.ExitName = false, "", ""
+	err = d.state.save(d.path)
+	d.mu.Unlock()
+	d.stop(l)
+	d.updateNames()
+	return err
 }
 
 type PeerStatus struct {
@@ -521,6 +552,11 @@ type Status struct {
 	// Shared subnets are in use by the network; Offered ones wait for its admin.
 	Shared  []netip.Prefix `json:"shared"`
 	Offered []netip.Prefix `json:"offered"`
+	// Exits can carry internet traffic. Exit does so for this host; until it is
+	// ready, the traffic is blocked.
+	Exits     []string `json:"exits"`
+	Exit      string   `json:"exit,omitempty"`
+	ExitReady bool     `json:"exit_ready"`
 }
 
 type RouteStatus struct {
@@ -530,7 +566,11 @@ type RouteStatus struct {
 }
 
 func (t *tunnel) status() Status {
-	s := Status{Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}}
+	s := Status{Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}, Exits: []string{}}
+	t.d.mu.Lock()
+	exit := t.link.Exit
+	s.Exit = t.link.ExitName
+	t.d.mu.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err := errors.Join(t.err, t.notice); err != nil {
@@ -545,6 +585,12 @@ func (t *tunnel) status() Status {
 		s.Error = err.Error()
 	}
 	s.Routes, s.Shared, s.Offered = t.routes, t.shared, t.offered
+	for _, n := range t.exits {
+		s.Exits = append(s.Exits, n.Name)
+	}
+	if t.gives {
+		s.Shared = append(slices.Clone(s.Shared), everything)
+	}
 	if t.zone != nil {
 		s.Domain, s.DNS = t.zone.Domain(), t.d.resolves.Load()
 	}
@@ -555,6 +601,7 @@ func (t *tunnel) status() Status {
 			s.Peers = append(s.Peers, PeerStatus{Name: p.node.Name, IP: mux.Translate(p.ip, t.real, t.local), Online: up, Connected: up, Path: "WireGuard", Rx: st.Rx, Tx: st.Tx})
 			continue
 		}
+		s.ExitReady = s.ExitReady || t.exiting && p.node.Id == exit && p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL
 		s.Peers = append(s.Peers, PeerStatus{
 			Name: p.node.Name, User: p.node.UserEmail, IP: mux.Translate(p.ip, t.real, t.local), Online: p.node.Online,
 			Path: p.conn.Path(), Connected: p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL, Rx: st.Rx, Tx: st.Tx,

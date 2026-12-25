@@ -19,6 +19,12 @@ type iface interface {
 	delRoute(self netip.Addr, prefix netip.Prefix) error
 	// setDNS makes the system ask server about domains, and only about them.
 	setDNS(server netip.Addr, domains []string) error
+	// checkExit reports what prevents setExit from working on this host.
+	checkExit() error
+	// setExit routes internet traffic into the interface, except for connections
+	// made by the package direct. Without a source address nothing gets through.
+	setExit(self netip.Addr) error
+	clearExit() error
 	// occupied lists prefixes that other interfaces already use.
 	occupied() ([]netip.Prefix, error)
 }

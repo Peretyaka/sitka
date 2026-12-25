@@ -17,6 +17,8 @@ type view struct {
 	via     map[netip.Prefix]string // subnets of other nodes and the names of those nodes
 	own     []netip.Prefix          // subnets routed to this node
 	transit []netip.Prefix          // addresses behind devices attached to this node
+	exits   []*pb.Node              // may carry internet traffic of this host
+	exit    bool                    // this node may carry that of others
 	port    uint16                  // for ordinary WireGuard devices, 0 if not a gateway
 	// Routes that cannot be used do not stop the rest.
 	problems error
@@ -42,7 +44,7 @@ func parseSnapshot(s *pb.NetworkSnapshot, cidr netip.Prefix, self string) (*view
 		}
 		routes := v.routes(n, cidr)
 		if n.Id == self {
-			v.own, v.port = routes, uint16(n.GatewayPort)
+			v.own, v.port, v.exit = routes, uint16(n.GatewayPort), n.Exit
 			continue
 		}
 		for _, r := range routes {
@@ -51,6 +53,9 @@ func parseSnapshot(s *pb.NetworkSnapshot, cidr netip.Prefix, self string) (*view
 		w := &wanted{node: n, key: hex.EncodeToString(n.PublicKey), ip: ip, allowed: append([]netip.Prefix{netip.PrefixFrom(ip, 32)}, routes...)}
 		switch n.GatewayNodeId {
 		case "":
+			if n.Exit {
+				v.exits = append(v.exits, n)
+			}
 			byID[n.Id] = w
 			v.peers = append(v.peers, w)
 		case self:

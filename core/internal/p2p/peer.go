@@ -294,7 +294,12 @@ func (p *Peer) setPath(agent *ice.Agent) {
 
 func (p *Peer) newAttempt(ctx context.Context, id string) (*attempt, error) {
 	disconnected, failed, alive := disconnectedTimeout, failedTimeout, keepalive
+	n, err := newNet()
+	if err != nil {
+		return nil, err
+	}
 	agent, err := ice.NewAgent(&ice.AgentConfig{
+		Net:                 n,
 		Urls:                p.cfg.Servers(),
 		NetworkTypes:        []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6},
 		CandidateTypes:      []ice.CandidateType{ice.CandidateTypeHost, ice.CandidateTypeServerReflexive, ice.CandidateTypeRelay},

@@ -234,6 +234,12 @@ test('routes, gateways and isolation', async () => {
   assert.ok(!(await device({ name: 'second', public_key: own })).config.includes(own));
 
   await call(adm, root, 'PATCH', `${org}/networks/${net}`, { isolated: true });
+  await call(adm, root, 'PUT', `${org}/nodes/${router.id}/exit`, { exit: true }, 409);
+  await call(adm, root, 'PUT', `${org}/nodes/${gate}/exit`, { exit: true });
+  assert.deepEqual((await nodes()).nodes.filter((n) => n.exit).map((n) => n.id), [gate]);
+  await call(adm, root, 'PUT', `${org}/nodes/${gate}/exit`, { exit: false });
+  assert.ok((await nodes()).nodes.every((n) => !n.exit));
+
   const snapshot = await nodes();
   assert.equal(snapshot.isolated, true);
   assert.deepEqual(snapshot.nodes.map((n) => [n.name, n.routes, n.gatewayNodeId, n.gatewayPort]), [

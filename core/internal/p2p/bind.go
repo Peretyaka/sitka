@@ -4,9 +4,11 @@ package p2p
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"sync"
@@ -14,6 +16,8 @@ import (
 
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
+
+	"sitka/internal/direct"
 )
 
 const (
@@ -156,10 +160,11 @@ func (b *Bind) Listen(port uint16) error {
 	if port == 0 {
 		return nil
 	}
-	c, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
+	pc, err := direct.ListenConfig().ListenPacket(context.Background(), "udp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return err
 	}
+	c := pc.(*net.UDPConn)
 	b.udp.Store(c)
 	go b.pump(func(buf []byte) (int, conn.Endpoint, error) {
 		n, from, err := c.ReadFromUDPAddrPort(buf)

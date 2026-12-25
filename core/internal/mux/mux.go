@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 
 	"golang.zx2c4.com/wireguard/tun"
+
+	"sitka/internal/inet"
 )
 
 const (
@@ -145,6 +147,23 @@ func (m *Mux) send(b []byte) {
 		p.enqueue(b)
 		return
 	}
+	if !inet.Public(dst) && dst != inet.ExitDNS {
+		return
+	}
+	for _, p := range *m.ports.Load() {
+		if t := p.table.Load(); t.Default && src == p.selfLocal {
+			rewrite(b, t.out)
+			p.enqueue(b)
+			return
+		}
+	}
+}
+
+// foreign reports whether a packet from src may come from the internet, that is,
+// does not pretend to be from any network.
+func (m *Mux) foreign(src netip.Addr) bool {
+	return src == inet.ExitDNS || inet.Public(src) &&
+		!slices.ContainsFunc(*m.ports.Load(), func(p *Port) bool { return p.table.Load().out.covers(src) })
 }
 
 // Port is one network's view of the shared interface. It implements tun.Device.
@@ -172,6 +191,11 @@ type Routes struct {
 	// must not keep the slice.
 	Shared  []netip.Prefix
 	Deliver func([]byte)
+	// Exit makes this node give its peers internet access, also through Deliver.
+	Exit bool
+	// Default sends internet traffic of the host to this network. At most one
+	// network should have it.
+	Default bool
 }
 
 type table struct {
@@ -272,10 +296,14 @@ func (p *Port) Write(bufs [][]byte, offset int) (int, error) {
 		src, dst := addrs(b)
 		switch {
 		case !t.in.covers(src):
+			if t.Default && dst == p.self && p.mux.foreign(src) {
+				rewrite(b, t.in)
+				keep = append(keep, buf)
+			}
 		case dst == p.self:
 			rewrite(b, t.in)
 			keep = append(keep, buf)
-		case contains(t.Shared, dst):
+		case contains(t.Shared, dst), t.Exit && !t.in.covers(dst) && (inet.Public(dst) || dst == inet.ExitDNS):
 			t.Deliver(b)
 		case contains(t.Transit, dst), contains(t.Transit, src) && t.in.covers(dst):
 			if len(b) <= maxPacket {

@@ -19,6 +19,7 @@ import (
 
 	pb "sitka/gen/sitka/v1"
 	"sitka/gen/sitka/v1/sitkav1connect"
+	"sitka/internal/direct"
 )
 
 // Account is one user on one server. A client may hold many of them at once.
@@ -60,12 +61,18 @@ func Denied(err error) bool {
 		(se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden || se.Code == http.StatusNotFound)
 }
 
-var httpClient = &http.Client{Timeout: 15 * time.Second}
+var httpClient = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{
+	Proxy:               http.ProxyFromEnvironment,
+	DialContext:         direct.DialContext,
+	TLSHandshakeTimeout: 10 * time.Second,
+	IdleConnTimeout:     90 * time.Second,
+	ForceAttemptHTTP2:   true,
+}}
 
 // streamClient has no overall timeout; pings detect dead connections instead.
 var streamClient = &http.Client{Transport: &http.Transport{
 	Proxy:               http.ProxyFromEnvironment,
-	DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+	DialContext:         direct.DialContext,
 	TLSHandshakeTimeout: 10 * time.Second,
 	Protocols:           http2Only(),
 	HTTP2:               &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second},

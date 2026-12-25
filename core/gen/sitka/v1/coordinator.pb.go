@@ -37,7 +37,9 @@ type Node struct {
 	// Звичайний WireGuard-пристрій (роутер): доступний лише через вузол-шлюз.
 	GatewayNodeId string `protobuf:"bytes,8,opt,name=gateway_node_id,json=gatewayNodeId,proto3" json:"gateway_node_id,omitempty"`
 	// UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
-	GatewayPort   uint32 `protobuf:"varint,9,opt,name=gateway_port,json=gatewayPort,proto3" json:"gateway_port,omitempty"`
+	GatewayPort uint32 `protobuf:"varint,9,opt,name=gateway_port,json=gatewayPort,proto3" json:"gateway_port,omitempty"`
+	// Адмін дозволив вихід в інтернет через цей вузол.
+	Exit          bool `protobuf:"varint,10,opt,name=exit,proto3" json:"exit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,6 +135,13 @@ func (x *Node) GetGatewayPort() uint32 {
 		return x.GatewayPort
 	}
 	return 0
+}
+
+func (x *Node) GetExit() bool {
+	if x != nil {
+		return x.Exit
+	}
+	return false
 }
 
 type DnsRecord struct {
@@ -1007,7 +1016,7 @@ var File_sitka_v1_coordinator_proto protoreflect.FileDescriptor
 
 const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\n" +
-	"\x1asitka/v1/coordinator.proto\x12\bsitka.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf3\x01\n" +
+	"\x1asitka/v1/coordinator.proto\x12\bsitka.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x87\x02\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -1019,7 +1028,9 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\x06online\x18\x06 \x01(\bR\x06online\x12\x16\n" +
 	"\x06routes\x18\a \x03(\tR\x06routes\x12&\n" +
 	"\x0fgateway_node_id\x18\b \x01(\tR\rgatewayNodeId\x12!\n" +
-	"\fgateway_port\x18\t \x01(\rR\vgatewayPort\"H\n" +
+	"\fgateway_port\x18\t \x01(\rR\vgatewayPort\x12\x12\n" +
+	"\x04exit\x18\n" +
+	" \x01(\bR\x04exit\"H\n" +
 	"\tDnsRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x17\n" +

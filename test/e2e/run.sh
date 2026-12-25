@@ -155,6 +155,38 @@ on alice ping -c1 -W2 "$MIK" >/dev/null || die "isolation cut a router"
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":false}' >/dev/null
 retry on alice wget -T 2 -qO- http://172.31.252.50/name
 
+step "internet through bob"
+seen() { on "$1" wget -T 3 -qO- http://203.0.113.10/cgi-bin/ip | grep -oE '[0-9]+(\.[0-9]+){3}'; } # the address that a website sees
+wan() { on "$1" ip -4 -o addr show | grep -o '172\.31\.250\.[0-9]*' | head -1; }
+through() { [ "$(seen alice)" = "$1" ]; }
+A=$(wan router-a) B=$(wan router-b)
+through "$A" || die "the website sees $(seen alice), not $A"
+if sitka alice exit first/office bob 2>/dev/null; then die "an exit without the administrator's permission"; fi
+api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":true}' >/dev/null
+offered() { sitka alice status | grep -q 'internet access is possible through bob'; }
+retry offered
+sitka alice exit first/office bob
+if seen alice 2>/dev/null; then die "bob gives internet access without consent"; fi
+sitka bob share first/office internet
+retry through "$B"
+sitka alice status | grep 'internet traffic goes through bob' || die "status of the exit"
+on alice ping -c1 -W2 203.0.113.10 >/dev/null || die "ping through the exit"
+on alice ping -c1 -W1 100.64.0.1 >/dev/null || die "the exit broke the other network"
+named alice printer.sitka-e2e_lan-b 172.31.252.50 || die "names are not looked up at the exit"
+if on alice wget -T 2 -qO- http://sitka.test/healthz 2>/dev/null; then die "a private address outside the networks is reachable"; fi
+sitka alice networks | grep -q second/office || die "sitka cannot reach its own server"
+on alice ip -6 rule | grep -q 20852 || die "IPv6 is not blocked"
+api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":false}' >/dev/null
+blocked() { sitka alice status | grep -q 'internet traffic is blocked' && ! seen alice; }
+retry blocked
+api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":true}' >/dev/null
+retry through "$B"
+dc restart -t 3 alice 2>/dev/null
+retry through "$B"
+sitka alice exit off
+through "$A" || die "internet traffic does not go directly again"
+if on alice ip rule | grep -q 20852; then die "rules are left"; fi
+
 step "restart keeps networks and addresses"
 dc restart -t 3 alice 2>/dev/null
 retry on alice ping -c1 -W1 100.64.0.1; echo "carol after ${SECONDS}s"
