@@ -1,0 +1,101 @@
+# Публічна адреса, на яку ходять клієнти. Обов'язкова.
+publicUrl: "" # https://vpn.example.com
+# Адреси, за якими адмінку відкривають у браузері, через кому (для входу через SSO).
+adminUrl: http://localhost:8421
+
+image:
+  # Обов'язковий: реєстр, куди ви залили образи sitka-api, sitka-coordinator і sitka-node.
+  registry: ""
+  tag: "" # за замовчуванням appVersion чарту
+  pullPolicy: IfNotPresent
+  pullSecrets: [] # [{name: regcred}]
+
+secrets:
+  # Порожньо: чарт сам створить випадкові паролі й збереже їх після видалення релізу.
+  # Для GitOps (Argo CD, helm template) вкажіть свій Secret, інакше паролі щоразу нові.
+  # Ключі: internal-secret, db-password, public-db-password, admin-db-password.
+  # Паролі – лише із символів, безпечних в URL: openssl rand -hex 24
+  existingSecret: ""
+
+database:
+  # true – підняти PostgreSQL разом із Sitka, false – взяти свою (external).
+  bundled: true
+  image: postgres:18-alpine
+  storage: 5Gi
+  storageClass: ""
+  resources: {}
+  # Своя БД. Паролі беруться з Secret: db-password належить owner.
+  external:
+    host: ""
+    port: 5432
+    name: sitka
+    owner: sitka
+    sslmode: verify-full
+    # Secret із ca.crt, якщо сертифікат БД підписано власним центром.
+    caSecret: ""
+  # false, якщо ролі sitka_public і sitka_admin створені вручну.
+  manageRoles: true
+
+api:
+  public: {replicas: 1, resources: {}}
+  internal: {replicas: 1, resources: {}}
+  admin: {replicas: 1, resources: {}}
+  # Скільки проксі перед api-public додають X-Forwarded-For (Ingress – один).
+  proxies: 1
+
+coordinator:
+  resources: {}
+  # Як Ingress має звертатися до координатора: Traefik читає цю анотацію, іншим вона не заважає.
+  serviceAnnotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: h2c
+  nodeSelector: {}
+
+# Публічний вхід: Ingress або Gateway API. Контролер має передавати HTTP/2 до
+# координатора, інакше пристрої не з'єднаються (помилка 505).
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Лише для шляху координатора. Для ingress-nginx:
+  # nginx.ingress.kubernetes.io/backend-protocol: GRPC
+  coordinatorAnnotations: {}
+  tlsSecret: ""
+gateway:
+  enabled: false
+  parentRefs: [] # [{name: public, namespace: gateways}]
+
+# STUN і relay, 3478 udp+tcp. Мають бачити справжні адреси клієнтів, інакше прямі
+# з'єднання не складуться і весь трафік піде через relay.
+relay:
+  # Адреса relay для клієнтів. Порожньо – та сама, що в publicUrl.
+  host: ""
+  port: 3478
+  # true – слухати порт просто на вузлі кластера, без сервісу. Тоді закріпіть
+  # координатор за вузлом через coordinator.nodeSelector.
+  hostPort: false
+  service:
+    type: LoadBalancer
+    annotations: {}
+    loadBalancerIP: ""
+
+# Пристрої Sitka всередині кластера. Потребують /dev/net/tun і NET_ADMIN.
+# key – ключ із розділу Server keys адмінки, або keySecret: {name, key}.
+nodes: {}
+#  admin:                        # адмінка у вашій службовій мережі
+#    key: ske_...
+#    forwardAdmin: true
+#  gateway:                      # для роутерів зі звичайним WireGuard
+#    keySecret: {name: sitka-gateway, key: key}
+#    service: {type: LoadBalancer, port: 51820, annotations: {}}
+#  cluster:                      # доступ до сервісів кластера
+#    key: ske_...
+#    share: [10.43.0.0/16]
+#    forward: ["5432=db.prod.svc:5432"]
+
+# Закрити БД, внутрішній та адмінський API від решти кластера.
+networkPolicy:
+  enabled: true
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

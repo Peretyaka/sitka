@@ -1,0 +1,24 @@
+{{- $name := include "sitka.name" . -}}
+Sitka is served at {{ include "sitka.publicUrl" . }}.
+
+Create the first administrator:
+
+  kubectl -n {{ .Release.Namespace }} wait --for=condition=complete job -l app.kubernetes.io/instance={{ .Release.Name }} --timeout=5m
+  printf '%s\n' 'PASSWORD' | kubectl -n {{ .Release.Namespace }} exec -i deploy/{{ $name }}-api-admin -- \
+    node dist/src/cli.js create-admin you@example.com
+
+Open the admin panel at http://localhost:8421:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }}-api-admin 8421:3000
+
+{{- if not (or .Values.ingress.enabled .Values.gateway.enabled) }}
+
+WARNING: neither ingress nor gateway is enabled, so clients cannot reach the server.
+{{- end }}
+{{- if and (not .Values.relay.host) (not .Values.relay.hostPort) (eq .Values.relay.service.type "LoadBalancer") }}
+
+Clients will use {{ include "sitka.publicHost" . }}:{{ .Values.relay.port }} as the relay. If the address of the
+service {{ $name }}-relay differs from it, set relay.host:
+
+  kubectl -n {{ .Release.Namespace }} get svc {{ $name }}-relay
+{{- end }}

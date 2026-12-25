@@ -1,0 +1,44 @@
+{{- $paths := list (dict "name" "coordinator" "path" "/sitka.v1.CoordinatorService" "port" 8080) (dict "name" "api-public" "path" "/" "port" 3000) }}
+{{- if .Values.ingress.enabled }}
+{{- range $paths }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "sitka.meta" (list $ .name) | nindent 2 }}
+  {{- with merge (dict) (ternary $.Values.ingress.coordinatorAnnotations dict (eq .name "coordinator")) $.Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $.Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $.Values.ingress.tlsSecret }}
+  tls: [{hosts: [{{ include "sitka.publicHost" $ }}], secretName: {{ . }}}]
+  {{- end }}
+  rules:
+    - host: {{ include "sitka.publicHost" $ }}
+      http:
+        paths:
+          - path: {{ .path }}
+            pathType: Prefix
+            backend: {service: {name: {{ include "sitka.name" $ }}-{{ .name }}, port: {number: {{ .port }}}}}
+{{- end }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {{- include "sitka.meta" (list . "public") | nindent 2 }}
+spec:
+  parentRefs: {{- toYaml (required "gateway.parentRefs is required" .Values.gateway.parentRefs) | nindent 4 }}
+  hostnames: [{{ include "sitka.publicHost" . }}]
+  rules:
+  {{- range $paths }}
+    - matches: [{path: {type: PathPrefix, value: {{ .path }}}}]
+      backendRefs: [{name: {{ include "sitka.name" $ }}-{{ .name }}, port: {{ .port }}}]
+      {{- if eq .name "coordinator" }}
+      timeouts: {request: 0s} # streams last as long as devices are connected
+      {{- end }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "sitka.meta" (list . "coordinator") | nindent 2 }}
+  {{- with .Values.coordinator.serviceAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector: {{- include "sitka.selector" (list . "coordinator") | nindent 4 }}
+  ports: [{name: h2c, port: 8080, appProtocol: kubernetes.io/h2c}]
+{{- if not .Values.relay.hostPort }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "sitka.meta" (list . "relay") | nindent 2 }}
+  {{- with .Values.relay.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.relay.service.type }}
+  {{- if ne .Values.relay.service.type "ClusterIP" }}
+  externalTrafficPolicy: Local # STUN must see the addresses of clients
+  {{- end }}
+  {{- with .Values.relay.service.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  selector: {{- include "sitka.selector" (list . "coordinator") | nindent 4 }}
+  ports:
+    - {name: relay-udp, protocol: UDP, port: {{ .Values.relay.port }}, targetPort: relay-udp{{ if eq .Values.relay.service.type "NodePort" }}, nodePort: {{ .Values.relay.port }}{{ end }}}
+    - {name: relay-tcp, protocol: TCP, port: {{ .Values.relay.port }}, targetPort: relay-tcp{{ if eq .Values.relay.service.type "NodePort" }}, nodePort: {{ .Values.relay.port }}{{ end }}}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{- include "sitka.meta" (list . "coordinator") | nindent 2 }}
+spec:
+  replicas: 1 # nodes find each other in its memory
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "sitka.selector" (list . "coordinator") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "sitka.labels" (list . "coordinator") | nindent 8 }}
+    spec:
+      {{- include "sitka.pod" . | nindent 6 }}
+      {{- with merge (dict) .Values.coordinator.nodeSelector .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ include "sitka.user" 65532 }}
+      containers:
+        - name: coordinator
+          image: {{ include "sitka.image" (list . "sitka-coordinator") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "sitka.secretEnv" (list . "INTERNAL_SECRET" "internal-secret") | nindent 12 }}
+            - {name: API_URL, value: "http://{{ include "sitka.name" . }}-api-internal:3000"}
+            - {name: RELAY_HOST, value: {{ .Values.relay.host | quote }}}
+            - {name: RELAY_PORT, value: {{ .Values.relay.port | quote }}}
+          ports:
+            - {name: h2c, containerPort: 8080}
+            - {name: relay-udp, containerPort: 3478, protocol: UDP{{ if .Values.relay.hostPort }}, hostPort: {{ .Values.relay.port }}{{ end }}}
+            - {name: relay-tcp, containerPort: 3478, protocol: TCP{{ if .Values.relay.hostPort }}, hostPort: {{ .Values.relay.port }}{{ end }}}
+          readinessProbe: {httpGet: {path: /healthz, port: h2c}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: h2c}, initialDelaySeconds: 10}
+          securityContext: {{ include "sitka.locked" . }}
+          resources: {{- toYaml .Values.coordinator.resources | nindent 12 }}

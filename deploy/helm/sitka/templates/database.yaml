@@ -1,0 +1,51 @@
+{{- if .Values.database.bundled }}
+apiVersion: v1
+kind: Service
+metadata: {{- include "sitka.meta" (list . "db") | nindent 2 }}
+spec:
+  clusterIP: None
+  selector: {{- include "sitka.selector" (list . "db") | nindent 4 }}
+  ports: [{name: postgres, port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {{- include "sitka.meta" (list . "db") | nindent 2 }}
+spec:
+  serviceName: {{ include "sitka.name" . }}-db
+  selector:
+    matchLabels: {{- include "sitka.selector" (list . "db") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "sitka.labels" (list . "db") | nindent 8 }}
+    spec:
+      {{- include "sitka.pod" . | nindent 6 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ include "sitka.user" 70 }}
+      containers:
+        - name: postgres
+          image: {{ .Values.database.image }}
+          env:
+            - {name: POSTGRES_USER, value: sitka}
+            {{- include "sitka.secretEnv" (list . "POSTGRES_PASSWORD" "db-password") | nindent 12 }}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, sitka]}
+            periodSeconds: 5
+          securityContext: {{ include "sitka.locked" . }}
+          resources: {{- toYaml .Values.database.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: tmp, mountPath: /tmp}
+            - {name: tmp, mountPath: /var/run/postgresql}
+      volumes: [{name: tmp, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.database.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ .Values.database.storage }}}}
+{{- end }}

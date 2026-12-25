@@ -1,0 +1,32 @@
+{{- /* A job cannot be changed, so its name follows its contents. It is not a hook:
+      the bundled database starts together with it, and Argo CD handles it as well. */}}
+{{- define "sitka.migrate" -}}
+backoffLimit: 20
+template:
+  metadata:
+    labels: {{- include "sitka.selector" (list . "migrate") | nindent 6 }}
+  spec:
+    {{- include "sitka.pod" . | nindent 4 }}
+    {{- with .Values.nodeSelector }}
+    nodeSelector: {{- toYaml . | nindent 6 }}
+    {{- end }}
+    restartPolicy: OnFailure
+    securityContext: {{ include "sitka.user" 1000 }}
+    containers:
+      - name: migrate
+        image: {{ include "sitka.image" (list . "sitka-api") }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        command: [node, dist/src/cli.js, migrate]
+        env:
+          {{- include "sitka.databaseEnv" (list . "owner") | nindent 10 }}
+          - {name: MANAGE_DB_ROLES, value: {{ .Values.database.manageRoles | quote }}}
+          {{- include "sitka.secretEnv" (list . "PUBLIC_DB_PASSWORD" "public-db-password") | nindent 10 }}
+          {{- include "sitka.secretEnv" (list . "ADMIN_DB_PASSWORD" "admin-db-password") | nindent 10 }}
+        securityContext: {{ include "sitka.locked" . }}
+        volumeMounts: [{{- include "sitka.databaseMounts" . | trim | trimPrefix "- " }}]
+    volumes: [{{- include "sitka.databaseVolumes" . | trim | trimPrefix "- " }}]
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata: {{- include "sitka.meta" (list . (printf "migrate-%s" (include "sitka.migrate" . | sha256sum | trunc 8))) | nindent 2 }}
+spec: {{- include "sitka.migrate" . | nindent 2 }}

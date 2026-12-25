@@ -70,6 +70,39 @@ Authentik, Keycloak, Google, GitHub та інші сервіси входу до
 додаються в розділі DNS. Якщо коротке ім'я не працює, спробуйте повне: `git.office.ОРГАНІЗАЦІЯ.sitka`.
 На Linux для імен потрібен systemd-resolved; `sitka status` підкаже, якщо його немає.
 
+## Запуск у Kubernetes
+
+Потрібні Helm, Ingress або Gateway API з передаванням HTTP/2 до сервісу, і свій реєстр: готових
+образів ще немає.
+
+```sh
+R=registry.example.com/sitka
+docker build -f apps/api/Dockerfile -t $R/sitka-api:0.1.0 .
+docker build -f core/Dockerfile -t $R/sitka-coordinator:0.1.0 .
+docker build -f core/Dockerfile --target node -t $R/sitka-node:0.1.0 .
+for i in api coordinator node; do docker push $R/sitka-$i:0.1.0; done
+
+helm install sitka deploy/helm/sitka --set publicUrl=https://vpn.example.com --set image.registry=$R \
+  --set ingress.enabled=true --set ingress.tlsSecret=vpn-tls
+```
+
+Далі Helm покаже, як створити адміна й відкрити адмінку. Усі параметри описано в
+[values.yaml](deploy/helm/sitka/values.yaml). Головне:
+
+- **БД.** За замовчуванням піднімається своя. Для чужої: `database.bundled=false`, `database.external.*`
+  і Secret із паролями в `secrets.existingSecret`.
+- **Relay.** Порт 3478 udp+tcp іде окремим сервісом LoadBalancer. Якщо його адреса не збігається з
+  адресою `publicUrl`, задайте `relay.host`. Балансувальник має зберігати адреси клієнтів, інакше
+  прямих з'єднань не буде. Якщо він цього не вміє, увімкніть `relay.hostPort`.
+- **ingress-nginx** потребує TLS і анотації `nginx.ingress.kubernetes.io/backend-protocol: GRPC` у
+  `ingress.coordinatorAnnotations`. Чарт перевірено з Traefik.
+- **Адмінка через VPN, шлюз для роутерів, доступ до сервісів кластера** – розділ `nodes`. Простір імен
+  має дозволяти `NET_ADMIN` і `hostPath` (рівень `privileged` у Pod Security).
+- **Argo CD** та `helm template` не бачать створених паролів, тому їм потрібен `secrets.existingSecret`.
+
+`helm uninstall` лишає томи вбудованої БД і вузлів та Secret із паролями: повторне встановлення з
+тією ж назвою поверне дані.
+
 ## Клієнт для Linux
 
 ```sh
@@ -96,4 +129,9 @@ pnpm install
 make -j2 test
 make proto      # після змін у proto/
 make e2e        # справжні тунелі між контейнерами за NAT
+TAILSCALE=1 make e2e  # те саме, коли на пристрої вже працює Tailscale
+make helm       # чарт у тимчасовому Kubernetes (k3s у Docker)
 ```
+
+`make helm` вмикає в ядрі модуль `br_netfilter`, як і будь-який Kubernetes, і він лишається до
+перезавантаження. Прибрати раніше: `sudo rmmod br_netfilter`.

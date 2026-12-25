@@ -1,0 +1,28 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $admin := list }}
+{{- range $key, $n := .Values.nodes }}{{ if $n.forwardAdmin }}{{ $admin = append $admin (printf "node-%s" $key) }}{{ end }}{{ end }}
+{{- $rules := dict "api-internal" (dict "port" 3000 "from" (list "coordinator")) "api-admin" (dict "port" 3000 "from" $admin) }}
+{{- if .Values.database.bundled }}
+{{- $_ := set $rules "db" (dict "port" 5432 "from" (list "migrate" "api-public" "api-internal" "api-admin")) }}
+{{- end }}
+{{- range $name, $r := $rules }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {{- include "sitka.meta" (list $ $name) | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "sitka.selector" (list $ $name) | nindent 6 }}
+  policyTypes: [Ingress]
+  {{- if $r.from }}
+  ingress:
+    - ports: [{port: {{ $r.port }}}]
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: {{ toJson $r.from }}}
+  {{- end }}
+{{- end }}
+{{- end }}

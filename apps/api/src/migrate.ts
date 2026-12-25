@@ -1,7 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { setTimeout } from 'node:timers/promises';
 import pg from 'pg';
 
 const DIR = new URL('../../migrations/', import.meta.url);
+
+const files = async () => (await readdir(DIR)).filter((f) => /^\d+_.*\.sql$/.test(f)).sort();
 
 export interface RolePasswords { sitka_public: string; sitka_admin: string }
 
@@ -23,7 +26,7 @@ export async function migrate(url: string, roles?: RolePasswords) {
       await client.query(rows[0].sql);
     }
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)');
-    for (const file of (await readdir(DIR)).filter((f) => /^\d+_.*\.sql$/.test(f)).sort()) {
+    for (const file of await files()) {
       const { rowCount } = await client.query('INSERT INTO schema_migrations VALUES ($1) ON CONFLICT DO NOTHING', [file]);
       if (!rowCount) continue;
       await client.query(await readFile(new URL(file, DIR), 'utf8'));
@@ -33,5 +36,27 @@ export async function migrate(url: string, roles?: RolePasswords) {
     await client.query('COMMIT');
   } finally {
     await client.end(); // rolls back an unfinished transaction
+  }
+}
+
+/** Resolves once `migrate` has applied everything this build needs. Restricted roles may use it. */
+export async function migrated(url: string, pause = 2000) {
+  const needed = await files();
+  for (let last = ''; ; await setTimeout(pause)) {
+    const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5000 });
+    let problem: string;
+    try {
+      await client.connect();
+      const { rows } = await client.query('SELECT name FROM schema_migrations');
+      const missing = needed.filter((name) => !rows.some((r) => r.name === name));
+      if (missing.length === 0) return;
+      problem = `${missing.length} migrations are missing`;
+    } catch (error) {
+      problem = (error as Error).message; // the database or the role may not exist yet
+    } finally {
+      await client.end().catch(() => {});
+    }
+    if (problem !== last) console.log(`waiting for the database: ${problem}`);
+    last = problem;
   }
 }

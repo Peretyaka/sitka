@@ -1,6 +1,7 @@
 -- Виконується після кожної міграції. Ролі: див. docs/architecture.md.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM sitka_public, sitka_admin;
 GRANT USAGE ON SCHEMA public TO sitka_public, sitka_admin;
+GRANT SELECT ON schema_migrations TO sitka_public, sitka_admin;
 
 GRANT SELECT ON users, organizations, networks, nodes, network_access, active_nodes TO sitka_public;
 GRANT SELECT, INSERT, DELETE ON sessions TO sitka_public;

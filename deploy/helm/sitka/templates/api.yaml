@@ -1,0 +1,61 @@
+{{- range $part, $role := dict "public" "public" "internal" "public" "admin" "admin" }}
+{{- $name := printf "api-%s" $part }}
+{{- $v := index $.Values.api $part }}
+---
+apiVersion: v1
+kind: Service
+metadata: {{- include "sitka.meta" (list $ $name) | nindent 2 }}
+spec:
+  selector: {{- include "sitka.selector" (list $ $name) | nindent 4 }}
+  ports: [{name: http, port: 3000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{- include "sitka.meta" (list $ $name) | nindent 2 }}
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels: {{- include "sitka.selector" (list $ $name) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "sitka.labels" (list $ $name) | nindent 8 }}
+    spec:
+      {{- include "sitka.pod" $ | nindent 6 }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ include "sitka.user" 1000 }}
+      initContainers:
+        - name: wait # until the job brings the schema up to date
+          image: {{ include "sitka.image" (list $ "sitka-api") }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: [node, dist/src/cli.js, wait]
+          env: {{- include "sitka.databaseEnv" (list $ $role) | nindent 12 }}
+          securityContext: {{ include "sitka.locked" $ }}
+          volumeMounts: [{{- include "sitka.databaseMounts" $ | trim | trimPrefix "- " }}]
+      containers:
+        - name: api
+          image: {{ include "sitka.image" (list $ "sitka-api") }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: [node, dist/src/main-{{ $part }}.js]
+          env:
+            {{- include "sitka.databaseEnv" (list $ $role) | nindent 12 }}
+            {{- if eq $part "public" }}
+            - {name: BASE_URL, value: {{ include "sitka.publicUrl" $ | quote }}}
+            - {name: WEB_ROOT, value: web/auth}
+            - {name: PROXIES, value: {{ $.Values.api.proxies | quote }}}
+            {{- else if eq $part "admin" }}
+            - {name: BASE_URL, value: {{ $.Values.adminUrl | quote }}}
+            - {name: PUBLIC_URL, value: {{ include "sitka.publicUrl" $ | quote }}}
+            - {name: WEB_ROOT, value: web/admin}
+            {{- else }}
+            {{- include "sitka.secretEnv" (list $ "INTERNAL_SECRET" "internal-secret") | nindent 12 }}
+            {{- end }}
+          ports: [{containerPort: 3000}]
+          readinessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: 3000}, initialDelaySeconds: 20}
+          securityContext: {{ include "sitka.locked" $ }}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts: [{{- include "sitka.databaseMounts" $ | trim | trimPrefix "- " }}]
+      volumes: [{{- include "sitka.databaseVolumes" $ | trim | trimPrefix "- " }}]
+{{- end }}

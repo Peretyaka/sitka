@@ -1,0 +1,37 @@
+# Чарт у справжньому Kubernetes (k3s), клієнти за NAT, як у ../e2e.
+name: sitka-helm
+x-e2e: &e2e {file: ../e2e/compose.yaml}
+services:
+  k3s:
+    image: rancher/k3s:v1.34.4-k3s1
+    command: [server, --disable=metrics-server]
+    privileged: true
+    tmpfs: [/run, /var/run]
+    volumes: [/var/lib/rancher/k3s]
+    ports: ["127.0.0.1:16443:6443"]
+    networks: {wan: {ipv4_address: 172.31.250.10}}
+  # Чужа БД із сертифікатом від власного центру.
+  db:
+    image: postgres:18-alpine
+    environment: {POSTGRES_USER: owner, POSTGRES_PASSWORD: external, POSTGRES_DB: vpn}
+    entrypoint: [sh, -c]
+    command:
+      - |
+        cp /certs/tls.* /tls && chown postgres /tls/tls.key && chmod 600 /tls/tls.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tls/tls.key
+    tmpfs: [/tls, /var/lib/postgresql]
+    volumes: ["${CERTS:-/tmp}:/certs:ro,z"]
+    networks: {wan: {ipv4_address: 172.31.250.20}}
+  router-a: {extends: {<<: *e2e, service: router-a}}
+  router-b: {extends: {<<: *e2e, service: router-b}}
+  router-c: {extends: {<<: *e2e, service: router-c}}
+  alice: {extends: {<<: *e2e, service: alice}}
+  bob: {extends: {<<: *e2e, service: bob}}
+  carol: {extends: {<<: *e2e, service: carol}}
+# З br_netfilter (його вмикає Kubernetes) Docker інакше відкидає пакети між цими мережами.
+x-net: &net {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected}}
+networks:
+  wan: {<<: *net, ipam: {config: [{subnet: 172.31.250.0/24, ip_range: 172.31.250.128/25}]}}
+  lan-a: {<<: *net, ipam: {config: [{subnet: 172.31.251.0/24, ip_range: 172.31.251.128/25}]}}
+  lan-b: {<<: *net, ipam: {config: [{subnet: 172.31.252.0/24, ip_range: 172.31.252.128/25}]}}
+  lan-c: {<<: *net, ipam: {config: [{subnet: 172.31.253.0/24, ip_range: 172.31.253.128/25}]}}
