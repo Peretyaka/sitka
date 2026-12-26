@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { checkCredentials, credentials, findUser, hashToken, openSession, type User } from './auth.js';
+import { checkCredentials, credentials, findUser, hashToken, openSession, openWebSession, type User } from './auth.js';
 import { DB, type Db } from './db.js';
 import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
@@ -46,10 +46,10 @@ export class DeviceController {
       .where('secret_hash', '=', hash).where('expires_at', '>', new Date()).executeTakeFirst();
     if (waiting && !waiting.user_id) return { pending: true };
     const done = waiting && await this.db.deleteFrom('device_signins').where('secret_hash', '=', hash)
-      .returning('user_id').executeTakeFirst();
+      .returning(['user_id', 'device_name']).executeTakeFirst();
     const user = done?.user_id && await findUser(this.db, { id: done.user_id });
     if (!user) throw new NotFoundException('the sign-in request has expired');
-    return { token: await openSession(this.db, user), user };
+    return { token: await openSession(this.db, user, done.device_name), user };
   }
 
   @Get('device/:code')
@@ -78,15 +78,21 @@ export class DeviceController {
     return beginSso(this.db, 'public', this.baseUrls.of(req), res, input.provider, row.user_code);
   }
 
+  /** Ends SSO for devices and, without a device code, for the account page. */
   @Get('sso/callback')
   async callback(@Req() req: Request, @Res() res: Response) {
+    let page = '/';
     try {
-      const { user, userCode } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res);
-      if (!await this.confirm(userCode ?? '', user)) throw new SsoError('expired');
+      const { user, userCode } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res, (code) => { if (!code) page = '/account/'; });
+      if (!userCode) {
+        await openWebSession(this.db, user, res, this.baseUrls.secure(req));
+        return res.redirect(`${this.baseUrls.of(req)}${page}`);
+      }
+      if (!await this.confirm(userCode, user)) throw new SsoError('expired');
       res.redirect(`${this.baseUrls.of(req)}/?done=1`);
     } catch (error) {
       if (!(error instanceof SsoError)) throw error;
-      res.redirect(`${this.baseUrls.of(req)}/?error=${error.reason}`);
+      res.redirect(`${this.baseUrls.of(req)}${page}?error=${error.reason}`);
     }
   }
 

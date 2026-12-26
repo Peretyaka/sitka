@@ -13,7 +13,8 @@ image:
 secrets:
   # Порожньо: чарт сам створить випадкові паролі й збереже їх після видалення релізу.
   # Для GitOps (Argo CD, helm template) вкажіть свій Secret, інакше паролі щоразу нові.
-  # Ключі: internal-secret, db-password, public-db-password, admin-db-password.
+  # Ключі: internal-secret, secrets-key, db-password, public-db-password, admin-db-password.
+  # secrets-key шифрує секрети в БД: зберігайте його копію окремо від копій БД.
   # Паролі – лише із символів, безпечних в URL: openssl rand -hex 24
   existingSecret: ""
 

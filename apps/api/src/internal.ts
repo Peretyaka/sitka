@@ -103,7 +103,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
   async authenticate({ token, nodeId }) {
     const hash = hashToken(token);
     const session = await db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id')
-      .select(['sessions.user_id', 'sessions.expires_at'])
+      .select(['sessions.user_id', 'sessions.expires_at']).where('sessions.kind', '=', 'device')
       .where('token_hash', '=', hash).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
       .executeTakeFirst();
     const machine = session ? undefined : await findMachine(db, hash);

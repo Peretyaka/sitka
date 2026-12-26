@@ -11,10 +11,12 @@ import { createApp } from '../src/http.js';
 import { accessMiddleware, ChangeFeed } from '../src/internal.js';
 import { migrate } from '../src/migrate.js';
 import { publicControllers } from '../src/public.js';
+import { totpPlace, unseal } from '../src/secrets.js';
 import { currentStep, totp } from '../src/totp.js';
 
 export const password = 'correct-horse';
-const ownerUrl = requireEnv('TEST_DATABASE_URL'); // tests need a disposable database
+process.env.SECRETS_KEY = 'a key that only the tests use, not a secret';
+export const ownerUrl = requireEnv('TEST_DATABASE_URL'); // tests need a disposable database
 const as = (user: string) => Object.assign(new URL(ownerUrl), { username: user, password: user }).href;
 
 export let owner: Db, publicDb: Db, adminDb: Db;
@@ -28,7 +30,7 @@ export const key = () => randomBytes(32).toString('base64');
 export async function call(url: string, token: string, method: string, path: string, body?: unknown, want?: number): Promise<any> {
   const res = await fetch(url + path, {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { authorization: `Bearer ${token}`, cookie: `sitka_admin=${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, cookie: `sitka_admin=${token}; sitka_account=${token}`, 'content-type': 'application/json' },
   });
   const data = await res.json();
   if (want ? res.status !== want : !res.ok) assert.fail(`${method} ${path}: ${res.status} ${JSON.stringify(data)}`);
@@ -49,8 +51,8 @@ export async function adminPassword(email: string) {
 }
 
 export async function code(email: string) {
-  const row = await owner.selectFrom('admin_totp').innerJoin('users', 'users.id', 'user_id').select('secret').where('email', '=', email).executeTakeFirstOrThrow();
-  return totp(row.secret, currentStep());
+  const row = await owner.selectFrom('admin_totp').innerJoin('users', 'users.id', 'user_id').select(['secret', 'user_id']).where('email', '=', email).executeTakeFirstOrThrow();
+  return totp(unseal(row.secret, totpPlace(row.user_id)), currentStep());
 }
 
 /** Signs an admin in with both factors, enrolling the second one if needed. */

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Inject, Injectable,
   NotFoundException, Param, Patch, Post, Put, UseGuards, type CanActivate, type ExecutionContext,
@@ -7,6 +8,7 @@ import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, hashPassword, newPassword, type User } from './auth.js';
 import { DB, type Db } from './db.js';
 import { BASE_URLS, Validate, BaseUrls } from './http.js';
+import { providerPlace, seal } from './secrets.js';
 import { findIssuer, issuerUrl } from './sso.js';
 
 const name = z.string().trim().min(1).max(100);
@@ -107,10 +109,8 @@ export class PlatformController {
   @Put('users/:id/password')
   async setPassword(@CurrentUser() actor: User, @Param('id') id: string, @Body(new Validate(passwordInput)) input: z.infer<typeof passwordInput>) {
     const password_hash = await hashPassword(input.password);
-    return this.onUser(actor, id, 'user.password_set', async (tx) => {
-      await tx.updateTable('users').set({ password_hash }).where('id', '=', id).execute();
-      await this.signOut(tx, id);
-    });
+    return this.onUser(actor, id, 'user.password_set', (tx) => // the database ends all sessions
+      tx.updateTable('users').set({ password_hash }).where('id', '=', id).execute());
   }
 
   @Get('providers') async providers() {
@@ -123,7 +123,9 @@ export class PlatformController {
       throw new BadRequestException(`cannot read the provider's settings from ${input.issuer}: ${error.message}`);
     });
     return this.db.transaction().execute(async (tx) => {
-      const provider = await tx.insertInto('identity_providers').values({ ...input, issuer }).returning(PROVIDER).executeTakeFirstOrThrow();
+      const id = randomUUID();
+      const client_secret = seal(input.client_secret, providerPlace(id));
+      const provider = await tx.insertInto('identity_providers').values({ ...input, id, issuer, client_secret }).returning(PROVIDER).executeTakeFirstOrThrow();
       await audit(tx, user, null, 'provider.create', provider);
       return provider;
     });
@@ -132,7 +134,9 @@ export class PlatformController {
   @Patch('providers/:id')
   updateProvider(@CurrentUser() user: User, @Param('id') id: string, @Body(new Validate(providerPatch)) input: z.infer<typeof providerPatch>) {
     return this.db.transaction().execute(async (tx) => {
-      const provider = await tx.updateTable('identity_providers').set(input).where('id', '=', id).returning(PROVIDER).executeTakeFirst();
+      const { client_secret, ...rest } = input;
+      const change = client_secret === undefined ? rest : { ...rest, client_secret: seal(client_secret, providerPlace(id)) };
+      const provider = await tx.updateTable('identity_providers').set(change).where('id', '=', id).returning(PROVIDER).executeTakeFirst();
       if (!provider) throw new NotFoundException('not found');
       await audit(tx, user, null, 'provider.update', { ...provider, secret_changed: input.client_secret !== undefined });
       return provider;

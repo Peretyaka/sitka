@@ -20,6 +20,7 @@ template:
         env:
           {{- include "sitka.databaseEnv" (list . "owner") | nindent 10 }}
           - {name: MANAGE_DB_ROLES, value: {{ .Values.database.manageRoles | quote }}}
+          {{- include "sitka.secretEnv" (list . "SECRETS_KEY" "secrets-key") | nindent 10 }}
           {{- include "sitka.secretEnv" (list . "PUBLIC_DB_PASSWORD" "public-db-password") | nindent 10 }}
           {{- include "sitka.secretEnv" (list . "ADMIN_DB_PASSWORD" "admin-db-password") | nindent 10 }}
         securityContext: {{ include "sitka.locked" . }}

@@ -3,6 +3,9 @@ import pg from 'pg';
 
 export type Role = 'owner' | 'admin' | 'member';
 
+interface ClientSessionTable extends SessionTable {
+  id: Generated<string>; kind: Generated<'device' | 'web'>; name: Generated<string>; created_at: Generated<Date>;
+}
 interface SessionTable { token_hash: Buffer; user_id: string; expires_at: Date }
 interface StateTable {
   state_hash: Buffer; provider_id: string; verifier: string; nonce: string; user_code: string | null; expires_at: Date;
@@ -18,7 +21,7 @@ export interface Database {
     id: Generated<string>; email: string; name: string; password_hash: string | null;
     is_platform_admin: Generated<boolean>; disabled_at: Date | null;
   };
-  sessions: SessionTable;
+  sessions: ClientSessionTable;
   admin_sessions: SessionTable & { mfa_at: Date | null };
   sso_states: StateTable;
   admin_sso_states: StateTable;
@@ -27,7 +30,7 @@ export interface Database {
   identity_providers: ProviderTable;
   user_identities: { provider_id: string; subject: string; user_id: string };
   device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; expires_at: Date };
-  admin_totp: { user_id: string; secret: Buffer; confirmed: Generated<boolean>; last_step: Generated<string | number> };
+  admin_totp: { user_id: string; secret: string; confirmed: Generated<boolean>; last_step: Generated<string | number> };
   removed_keys: { network_id: string; public_key: string };
   organizations: { id: Generated<string>; name: string };
   organization_members: { organization_id: string; user_id: string; role: Role };
@@ -46,6 +49,7 @@ export interface Database {
     id: Generated<string>; organization_id: string; network_id: string; user_id: string | null;
     enrollment_key_id: string | null; name: string; public_key: string; ip: string;
     created_at: Generated<Date>; endpoint: string | null; gateway_id: string | null; exit: Generated<boolean>;
+    session_id: string | null;
   };
   audit_log: {
     id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string;

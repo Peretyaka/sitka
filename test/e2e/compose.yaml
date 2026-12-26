@@ -33,6 +33,7 @@ x-router: &router
       iptables -A INPUT -i $$WAN -m conntrack --ctstate NEW -j DROP
       iptables -A FORWARD -i $$WAN -m conntrack --ctstate NEW -j DROP
       if [ -n "$$BLOCK_UDP" ]; then iptables -A FORWARD -p udp -j DROP; fi
+      if [ -n "$$ONLY_WEB" ]; then iptables -A FORWARD -p tcp ! --dport 80 -m conntrack --ctstate NEW -j DROP; fi
       exec sleep infinity
 services:
   db:
@@ -51,15 +52,16 @@ services:
       DATABASE_URL: postgres://sitka:sitka@db/sitka
       PUBLIC_DB_PASSWORD: public
       ADMIN_DB_PASSWORD: admin
+      SECRETS_KEY: only-for-this-e2e-stand-not-a-real-secret
     depends_on:
       db: {condition: service_healthy}
   api-public:
     <<: *api
-    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", BASE_URL: "http://sitka.test", WEB_ROOT: web/auth, PROXIES: 1}
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", BASE_URL: "http://sitka.test", SECRETS_KEY: only-for-this-e2e-stand-not-a-real-secret, WEB_ROOT: web/auth, PROXIES: 1}
   api-admin:
     <<: *api
     command: [node, dist/src/main-admin.js]
-    environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka", BASE_URL: "http://127.0.0.1:18421", WEB_ROOT: web/admin}
+    environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka", BASE_URL: "http://127.0.0.1:18421", SECRETS_KEY: only-for-this-e2e-stand-not-a-real-secret, WEB_ROOT: web/admin}
     ports: ["127.0.0.1:18421:3000"]
   admin-vpn:
     image: sitka-node:dev

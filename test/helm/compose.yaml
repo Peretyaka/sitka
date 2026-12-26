@@ -24,7 +24,8 @@ services:
     networks: {wan: {ipv4_address: 172.31.250.20}}
   router-a: {extends: {<<: *e2e, service: router-a}}
   router-b: {extends: {<<: *e2e, service: router-b}}
-  router-c: {extends: {<<: *e2e, service: router-c}}
+  # Відкрито лише веб: relay має працювати через Ingress.
+  router-c: {extends: {<<: *e2e, service: router-c}, environment: {ONLY_WEB: "1"}}
   alice: {extends: {<<: *e2e, service: alice}}
   bob: {extends: {<<: *e2e, service: bob}}
   carol: {extends: {<<: *e2e, service: carol}}

@@ -63,6 +63,8 @@ export class BaseUrls {
   of(req: Request): string {
     return this.all.find((url) => new URL(url).host === req.headers.host) ?? this.all[0] ?? '';
   }
+  /** Whether cookies may be limited to HTTPS. */
+  secure(req: Request): boolean { return this.of(req).startsWith('https:'); }
 }
 
 export interface AppOptions {

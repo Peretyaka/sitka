@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import pg from 'pg';
+import { sealPlain } from './secrets.js';
 
 const DIR = new URL('../../migrations/', import.meta.url);
 
@@ -32,6 +33,7 @@ export async function migrate(url: string, roles?: RolePasswords) {
       await client.query(await readFile(new URL(file, DIR), 'utf8'));
       console.log(`applied ${file}`);
     }
+    await sealPlain((sql, values) => client.query(sql, values));
     await client.query(await readFile(new URL('grants.sql', DIR), 'utf8'));
     await client.query('COMMIT');
   } finally {

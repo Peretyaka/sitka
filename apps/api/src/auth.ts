@@ -14,7 +14,9 @@ export interface User { id: string; email: string; name: string; is_platform_adm
 
 const CLIENT_TTL_MS = 90 * 24 * 3600_000;
 const ADMIN_TTL_MS = 12 * 3600_000;
+const WEB_TTL_MS = 3600_000;
 const ADMIN_COOKIE = 'sitka_admin';
+const WEB_COOKIE = 'sitka_account';
 
 export const email = z.string().trim().toLowerCase().pipe(z.email());
 export const newPassword = z.string().min(10).max(200);
@@ -50,20 +52,36 @@ export function checkCredentials(db: Db, contour: Contour, req: Request, input: 
   });
 }
 
-async function insertSession(db: Db, table: 'sessions' | 'admin_sessions', user: User, ttl: number): Promise<string> {
+function newSession(user: User, ttl: number) {
   const token = `stk_${randomBytes(32).toString('base64url')}`;
-  await db.insertInto(table)
-    .values({ token_hash: hashToken(token), user_id: user.id, expires_at: new Date(Date.now() + ttl) }).execute();
+  return { token, row: { token_hash: hashToken(token), user_id: user.id, expires_at: new Date(Date.now() + ttl) } };
+}
+
+function setCookie(res: Response, name: string, token: string, ttl: number, secure: boolean) {
+  res.cookie(name, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', maxAge: ttl });
+}
+
+/** `name` is what the person will see in the list of their devices. */
+export async function openSession(db: Db, user: User, name: string) {
+  const { token, row } = newSession(user, CLIENT_TTL_MS);
+  await db.insertInto('sessions').values({ ...row, name }).execute();
   return token;
 }
 
-export const openSession = (db: Db, user: User) => insertSession(db, 'sessions', user, CLIENT_TTL_MS);
+/** A short session for the account page. It cannot connect to networks. */
+export async function openWebSession(db: Db, user: User, res: Response, secure: boolean) {
+  await db.deleteFrom('sessions').where('expires_at', '<', new Date()).execute();
+  const { token, row } = newSession(user, WEB_TTL_MS);
+  await db.insertInto('sessions').values({ ...row, kind: 'web' }).execute();
+  setCookie(res, WEB_COOKIE, token, WEB_TTL_MS, secure);
+}
 
 /** Admin sessions live in a cookie that scripts cannot read. */
 export async function openAdminSession(db: Db, user: User, res: Response, secure: boolean) {
   await db.deleteFrom('admin_sessions').where('expires_at', '<', new Date()).execute();
-  const token = await insertSession(db, 'admin_sessions', user, ADMIN_TTL_MS);
-  res.cookie(ADMIN_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', maxAge: ADMIN_TTL_MS });
+  const { token, row } = newSession(user, ADMIN_TTL_MS);
+  await db.insertInto('admin_sessions').values(row).execute();
+  setCookie(res, ADMIN_COOKIE, token, ADMIN_TTL_MS, secure);
 }
 
 /** A server connected with an enrollment key instead of a person's account. */
@@ -81,6 +99,17 @@ export const findMachine = (db: Db, tokenHash: Buffer): Promise<Machine | undefi
 
 type SignedInRequest = Request & { user?: Principal; sessionHash?: Buffer };
 
+/** Browsers send cookies along with requests made by other sites. */
+function sameOrigin(req: Request) {
+  const { origin, host } = req.headers;
+  if (origin && URL.parse(origin)?.host !== host) throw new ForbiddenException('cross-origin request');
+}
+
+const findSession = (db: Db, tokenHash: Buffer, kind: 'device' | 'web') =>
+  db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id').select(USER)
+    .where('token_hash', '=', tokenHash).where('kind', '=', kind).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
+    .executeTakeFirst();
+
 /** Accepts a client session or an enrollment key. */
 @Injectable()
 export class ClientGuard implements CanActivate {
@@ -88,9 +117,21 @@ export class ClientGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<SignedInRequest>();
     req.sessionHash = hashToken(bearer(req));
-    req.user = await this.db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id').select(USER)
-      .where('token_hash', '=', req.sessionHash).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
-      .executeTakeFirst() ?? await findMachine(this.db, req.sessionHash);
+    req.user = await findSession(this.db, req.sessionHash, 'device') ?? await findMachine(this.db, req.sessionHash);
+    if (!req.user) throw new UnauthorizedException('not signed in');
+    return true;
+  }
+}
+
+/** Accepts the session of the account page. */
+@Injectable()
+export class AccountGuard implements CanActivate {
+  constructor(@Inject(DB) private readonly db: Db) {}
+  async canActivate(context: ExecutionContext) {
+    const req = context.switchToHttp().getRequest<SignedInRequest>();
+    sameOrigin(req);
+    req.sessionHash = hashToken(cookie(req, WEB_COOKIE) ?? '');
+    req.user = await findSession(this.db, req.sessionHash, 'web');
     if (!req.user) throw new UnauthorizedException('not signed in');
     return true;
   }
@@ -102,8 +143,7 @@ export class FirstFactorGuard implements CanActivate {
   constructor(@Inject(DB) protected readonly db: Db) {}
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<SignedInRequest>();
-    const { origin, host } = req.headers;
-    if (origin && URL.parse(origin)?.host !== host) throw new ForbiddenException('cross-origin request');
+    sameOrigin(req);
     req.sessionHash = hashToken(cookie(req, ADMIN_COOKIE) ?? '');
     const row = await this.db.selectFrom('admin_sessions').innerJoin('users', 'users.id', 'admin_sessions.user_id')
       .select([...USER, 'mfa_at'])

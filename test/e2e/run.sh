@@ -97,6 +97,12 @@ done
 for p in "${pids[@]}"; do wait "$p"; done
 on alice ping -c2 -W1 -s 3000 198.19.0.1 >/dev/null || die "fragmented packets"
 
+step "carol's network lets only the web through"
+on router-c iptables -I FORWARD -p tcp --dport 3478 -j DROP
+if on alice ping -c1 -W1 198.19.0.1 >/dev/null; then die "the relay's port is still open"; fi
+retry on alice ping -c1 -W1 198.19.0.1
+sitka alice status | grep 'carol@example.com *connected through relay' || die "carol is not relayed through the web"
+
 step "subnets behind bob and behind a router with plain WireGuard"
 KEYS=$(api POST "/organizations/$ORG1/keys" "{\"name\":\"gate\",\"network_id\":\"$NET1\"}")
 KEY=$(jq -r .key <<<"$KEYS") dc --profile gate up -d --no-deps gate 2>/dev/null
@@ -210,6 +216,13 @@ retry on alice ping -c1 -W1 198.19.0.1 # the relay is back
 echo "relay is back at ${SECONDS}s"
 synced() { ! sitka alice status | grep -q problem; }
 retry synced
+
+step "carol's network opens UDP, and the relay is not needed any more"
+on router-c iptables -D FORWARD -p udp -j DROP
+direct() { sitka alice status | grep 'carol@example.com *connected directly' && sitka carol status | grep 'alice@work.example *connected directly'; }
+retry direct
+on alice ping -c1 -W1 198.19.0.1 >/dev/null || die "the direct path does not work"
+[ "$(on alice wget -qO- http://198.19.0.1/big | sha256sum)" = "$(on carol sha256sum /www/big | cut -d' ' -f1)  -" ] || die "data over the direct path"
 
 step "revoked access cuts one network only"
 api DELETE "/organizations/$ORG1/network-users/$NET1/$BOB" >/dev/null

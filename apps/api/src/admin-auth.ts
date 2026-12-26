@@ -11,6 +11,7 @@ import { audit } from './audit.js';
 import { DB, type Db } from './db.js';
 import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
+import { seal, totpPlace, unseal } from './secrets.js';
 import { beginSso, finishSso, listProviders, SsoError } from './sso.js';
 import { base32, matchStep } from './totp.js';
 
@@ -28,7 +29,7 @@ export class AdminLoginController {
   }
 
   private open(user: User, req: Request, res: Response) {
-    return openAdminSession(this.db, user, res, this.baseUrls.of(req).startsWith('https:'));
+    return openAdminSession(this.db, user, res, this.baseUrls.secure(req));
   }
 
   @Post('login') @HttpCode(200)
@@ -84,8 +85,9 @@ export class SecondFactorController {
   @Post('mfa/setup') @HttpCode(200)
   async setup(@CurrentUser() user: User) {
     const secret = randomBytes(20);
-    const row = await this.db.insertInto('admin_totp').values({ user_id: user.id, secret })
-      .onConflict((c) => c.column('user_id').doUpdateSet({ secret }).where('admin_totp.confirmed', '=', false))
+    const sealed = seal(secret, totpPlace(user.id));
+    const row = await this.db.insertInto('admin_totp').values({ user_id: user.id, secret: sealed })
+      .onConflict((c) => c.column('user_id').doUpdateSet({ secret: sealed }).where('admin_totp.confirmed', '=', false))
       .returning('user_id').executeTakeFirst();
     if (!row) throw new ConflictException('two-factor sign-in is already set up');
     const encoded = base32(secret);
@@ -96,7 +98,7 @@ export class SecondFactorController {
   verify(@CurrentUser() user: User, @SessionHash() session: Buffer, @Body(new Validate(codeInput)) input: z.infer<typeof codeInput>) {
     return limited(this.db, 'admin', { [`totp:${user.id}`]: 10 }, async () => {
       const row = await this.db.selectFrom('admin_totp').select('secret').where('user_id', '=', user.id).executeTakeFirst();
-      const step = row && matchStep(row.secret, input.code);
+      const step = row && matchStep(unseal(row.secret, totpPlace(user.id)), input.code);
       // The secret is compared again in case it was replaced meanwhile.
       const accepted = step && await this.db.updateTable('admin_totp').set({ confirmed: true, last_step: step })
         .where('user_id', '=', user.id).where('secret', '=', row.secret).where('last_step', '<', step)

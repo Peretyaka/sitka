@@ -61,7 +61,7 @@ async function sso(url: string, path: string, provider: string, cookies = true) 
   const back = await fetch(`${url}/v1/sso/callback?code=${id}&state=${asked.get('state')}`, {
     redirect: 'manual', headers: cookies ? { cookie: `${name}=${setCookie(start, name)}` } : {},
   });
-  return { location: back.headers.get('location'), session: setCookie(back, 'sitka_admin') };
+  return { location: back.headers.get('location'), session: setCookie(back, 'sitka_admin'), web: setCookie(back, 'sitka_account') };
 }
 
 const device = () => call(pub, '', 'POST', '/v1/device', { name: 'laptop' });
@@ -123,6 +123,14 @@ test('sign-in through providers', async () => {
   person = { sub: 'x', email: 'stranger@example.com', email_verified: true };
   await refused('no_account');
 
+  // The same callback serves the account page.
+  person = { sub: 'd1', email: 'dana@example.com', email_verified: true };
+  const account = await sso(pub, '/v1/account/sso', id);
+  assert.equal(account.location, 'http://app.test/account/');
+  assert.deepEqual(await call(pub, account.web, 'GET', '/v1/account'), { email: 'dana@example.com', has_password: false });
+  person = { sub: 'y', email: 'stranger@example.com', email_verified: true };
+  assert.equal((await sso(pub, '/v1/account/sso', id)).location, 'http://app.test/account/?error=no_account');
+
   // Another browser cannot finish the sign-in: that would sign its owner in as someone else.
   person = { sub: 'd1', email: 'dana@example.com', email_verified: true };
   const d = await device();
@@ -134,7 +142,7 @@ test('sign-in through providers', async () => {
 
   // The admin panel: members are refused, admins still need the second factor.
   person = { sub: 'd1', email: 'dana@example.com', email_verified: true };
-  assert.deepEqual(await sso(adm, '/v1/sso', id), { location: 'http://app.test/?error=not_admin', session: '' });
+  assert.deepEqual(await sso(adm, '/v1/sso', id), { location: 'http://app.test/?error=not_admin', session: '', web: '' });
   person = { sub: 'r1', email: 'root@example.com', email_verified: true };
   const { session } = await sso(adm, '/v1/sso', id);
   assert.equal((await call(adm, session, 'GET', '/v1/session')).mfa, 'required');

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { cookie, findUser, hashToken, type User } from './auth.js';
 import type { Db, ProviderTable } from './db.js';
 import type { Contour } from './limit.js';
+import { providerPlace, unseal } from './secrets.js';
 
 export type Provider = Selectable<ProviderTable>;
 type ProviderConfig = Pick<Provider, 'kind' | 'issuer' | 'client_id' | 'client_secret'>;
@@ -71,8 +72,10 @@ export async function findIssuer(p: ProviderConfig): Promise<string> {
 export const listProviders = (db: Db) => db.selectFrom('identity_providers').select(['id', 'kind', 'name'])
   .where('enabled', '=', true).orderBy('name').execute();
 
-const findProvider = (db: Db, id: string) => db.selectFrom('identity_providers').selectAll()
-  .where('id', '=', id).where('enabled', '=', true).executeTakeFirst();
+async function findProvider(db: Db, id: string): Promise<Provider | undefined> {
+  const row = await db.selectFrom('identity_providers').selectAll().where('id', '=', id).where('enabled', '=', true).executeTakeFirst();
+  return row && { ...row, client_secret: unseal(row.client_secret, providerPlace(row.id)).toString() };
+}
 
 /** Starts a sign-in and returns the provider's address to send the browser to. */
 export async function beginSso(db: Db, contour: Contour, baseUrl: string, res: Response, providerId: string, userCode: string | null) {
@@ -145,13 +148,19 @@ async function resolveUser(db: Db, provider: Provider, profile: Profile): Promis
   return user;
 }
 
-/** Handles the browser coming back from the provider. Throws only SsoError. */
-export async function finishSso(db: Db, contour: Contour, baseUrl: string, req: Request, res: Response) {
+/**
+ * Handles the browser coming back from the provider. Throws only SsoError. `known` hears
+ * what the sign-in was for as soon as that is clear, even if it fails later.
+ */
+export async function finishSso(
+  db: Db, contour: Contour, baseUrl: string, req: Request, res: Response, known: (userCode: string | null) => void = () => {},
+) {
   const url = new URL(req.originalUrl, baseUrl);
   const state = cookie(req, cookieName(contour));
   res.clearCookie(cookieName(contour), { path: '/v1/sso' });
   if (!state || state !== url.searchParams.get('state')) throw new SsoError('expired');
   const saved = await db.deleteFrom(STATES[contour]).where('state_hash', '=', hashToken(state)).returningAll().executeTakeFirst();
+  if (saved) known(saved.user_code);
   const provider = saved && saved.expires_at > new Date() && await findProvider(db, saved.provider_id);
   if (!provider) throw new SsoError('expired');
   try {

@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, useAction } from '@sitka/ui';
-import { accountKey, call, DaemonError, networkKey, setTray, type Account, type Network, type Status } from './daemon';
+import { accountKey, call, DaemonError, networkKey, openInBrowser, setTray, type Account, type Network, type Status } from './daemon';
 import { NetworkCard } from './network';
 import { AddAccount } from './sign-in';
 
@@ -111,6 +111,9 @@ export function App() {
       <main>
         <header>
           <div><h1>{account ? account.email : 'All networks'}</h1>{account && <div className="muted">{host(account.server)}</div>}</div>
+          {account && !account.email.startsWith('key:') && (
+            <button onClick={() => run(() => openInBrowser(`${account.server}/account/`))}>Devices and password</button>
+          )}
           {account && <SignOut key={accountKey(account)} busy={busy} onConfirm={() => signOut(account)} />}
         </header>
         <Alert>{error || failure?.message}</Alert>

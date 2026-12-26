@@ -4,6 +4,7 @@ import {
 import type { Request } from 'express';
 import type { ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
+import { AccountController, AccountLoginController } from './account.js';
 import { allocateIp, lockNetwork } from './allocate.js';
 import {
   checkCredentials, ClientGuard, credentials, CurrentUser, isMachine, openSession, SessionHash, type Principal,
@@ -13,6 +14,7 @@ import { DeviceController } from './device.js';
 import { Validate } from './http.js';
 import { wireguardKey } from './validation.js';
 
+const loginInput = credentials.extend({ name: z.string().trim().max(100).default('') });
 const joinInput = z.object({ name: z.string().trim().min(1).max(100), public_key: wireguardKey });
 const logoutInput = z.object({ public_keys: z.array(wireguardKey).max(1000).default([]) }).prefault({});
 
@@ -21,9 +23,9 @@ export class LoginController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   @Post('login') @HttpCode(200)
-  async login(@Req() req: Request, @Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
+  async login(@Req() req: Request, @Body(new Validate(loginInput)) input: z.infer<typeof loginInput>) {
     const user = await checkCredentials(this.db, 'public', req, input);
-    return { token: await openSession(this.db, user), user };
+    return { token: await openSession(this.db, user, input.name), user };
   }
 }
 
@@ -62,7 +64,8 @@ export class ClientController {
 
   /** Registers a device key in a network. Repeating it with the same key is safe. */
   @Post('networks/:id/join') @HttpCode(200)
-  join(@CurrentUser() user: Principal, @Param('id') id: string, @Body(new Validate(joinInput)) input: z.infer<typeof joinInput>) {
+  join(@CurrentUser() user: Principal, @SessionHash() session: Buffer, @Param('id') id: string,
+    @Body(new Validate(joinInput)) input: z.infer<typeof joinInput>) {
     return this.db.transaction().execute(async (tx) => {
       await lockNetwork(tx, id);
       const network = await this.accessible(tx, user).where('networks.id', '=', id).executeTakeFirst();
@@ -72,11 +75,13 @@ export class ClientController {
         .where('network_id', '=', id).where('public_key', '=', input.public_key).executeTakeFirst();
       if (removed) throw new ForbiddenException('this device was removed by an administrator');
 
+      const session_id = isMachine(user) ? null
+        : (await tx.selectFrom('sessions').select('id').where('token_hash', '=', session).executeTakeFirstOrThrow()).id;
       const existing = await tx.selectFrom('nodes').select((eb) => ['id', 'public_key', 'ip', this.owned(eb, user).as('owned')])
         .where('network_id', '=', id).where('public_key', '=', input.public_key).executeTakeFirst();
       if (existing) {
         if (!existing.owned) throw new ConflictException('key is already in use');
-        await tx.updateTable('nodes').set({ name: input.name }).where('id', '=', existing.id).execute();
+        await tx.updateTable('nodes').set({ name: input.name, session_id }).where('id', '=', existing.id).execute();
         return { id: existing.id, ip: existing.ip, ...input };
       }
       if (isMachine(user)) {
@@ -87,11 +92,11 @@ export class ClientController {
       }
       const ip = await allocateIp(tx, network);
       const node = await tx.insertInto('nodes')
-        .values({ organization_id: network.organization_id, network_id: id, ip, ...input, ...(isMachine(user) ? { user_id: null, enrollment_key_id: user.key_id } : { user_id: user.id, enrollment_key_id: null }) })
+        .values({ organization_id: network.organization_id, network_id: id, ip, session_id, ...input, ...(isMachine(user) ? { user_id: null, enrollment_key_id: user.key_id } : { user_id: user.id, enrollment_key_id: null }) })
         .returning('id').executeTakeFirstOrThrow();
       return { id: node.id, ip, ...input };
     });
   }
 }
 
-export const publicControllers = [LoginController, DeviceController, ClientController];
+export const publicControllers = [LoginController, DeviceController, ClientController, AccountLoginController, AccountController];

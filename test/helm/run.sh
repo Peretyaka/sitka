@@ -129,7 +129,8 @@ step "own database with TLS, and reinstalling with the bundled one"
   kubectl create namespace ext
   kubectl -n ext create secret generic db-ca --from-file="$CERTS/ca.crt"
   kubectl -n ext create secret generic passwords --from-literal=db-password=external --from-literal=public-db-password=pub \
-    --from-literal=admin-db-password=adm --from-literal=internal-secret=internal
+    --from-literal=admin-db-password=adm --from-literal=internal-secret=internal \
+    --from-literal=secrets-key=0123456789abcdef0123456789abcdef
   cat > "$TMP/ext.yaml" <<YAML
 publicUrl: https://ext.test
 image: {registry: docker.io/library, tag: $TAG, pullPolicy: Never}

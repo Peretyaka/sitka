@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import '@sitka/ui/theme.css';
+import './account.css';
 
 export const metadata = { title: 'Sitka' };
 

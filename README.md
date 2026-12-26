@@ -9,7 +9,7 @@ Self-hosted керування мережами WireGuard з кількома а
 
 ```sh
 cd deploy/compose
-cp .env.example .env            # заповніть паролі та INTERNAL_SECRET
+cp .env.example .env            # заповніть паролі, INTERNAL_SECRET і SECRETS_KEY
 docker compose up -d --build
 printf '%s\n' 'ПАРОЛЬ' | docker compose run --rm -T --no-deps migrate \
   node dist/src/cli.js create-admin you@example.com
@@ -22,7 +22,7 @@ printf '%s\n' 'ПАРОЛЬ' | docker compose run --rm -T --no-deps migrate \
 Authentik, Keycloak, Google, GitHub та інші сервіси входу додаються в адмінці, розділ Sign-in services.
 
 Для справжнього домену задайте `SITKA_ADDRESS`, `PUBLIC_URL` і адреси портів у `.env`. Назовні потрібні
-80/tcp, 443/tcp і 3478/udp+tcp (STUN та relay). Порт адмінки не відкривайте:
+80/tcp, 443/tcp і 3478/udp+tcp (STUN та relay; без нього весь трафік піде через 443). Порт адмінки не відкривайте:
 з іншої машини заходьте через `ssh -L 8421:localhost:8421 сервер`.
 
 ### Адмінка через VPN
@@ -133,6 +133,12 @@ sudo bin/sitka status
 
 Щоб працювати без `sudo`, створіть групу `sitka` до запуску демона й додайте себе до неї.
 Члени групи керують усіма акаунтами демона. Приклад служби systemd: `deploy/linux/sitkad.service`.
+
+## Стенд, щоб подивитися
+
+`make demo` піднімає сервер із даними та кілька пристроїв у контейнерах, мережу комп'ютера не
+змінює. `make demo-app` відкриває застосунок (спершу `make desktop`), `make demo-code` показує код для
+входу в адмінку, `make demo-stop` усе зупиняє.
 
 ## Розробка
 

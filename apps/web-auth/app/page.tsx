@@ -50,6 +50,7 @@ export default function Page() {
               <label>Code shown on the device<input name="code" autoComplete="off" autoFocus required /></label>
               <button className="primary wide" disabled={action.busy}>Continue</button>
             </Form>
+            <p className="aside"><a href="/account/">Your devices and password</a></p>
           </>
         )}
       </div>

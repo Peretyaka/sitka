@@ -33,6 +33,7 @@ services:
       MANAGE_DB_ROLES: ${MANAGE_DB_ROLES:-true}
       PUBLIC_DB_PASSWORD: ${PUBLIC_DB_PASSWORD:-}
       ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-}
+      SECRETS_KEY: &secrets-key ${SECRETS_KEY:-}
     depends_on:
       db: {condition: service_healthy, required: false}
 
@@ -42,6 +43,7 @@ services:
     environment:
       DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://sitka_public:${PUBLIC_DB_PASSWORD:-}@db/sitka}
       BASE_URL: &public-url ${PUBLIC_URL:-http://localhost:8420}
+      SECRETS_KEY: *secrets-key
       WEB_ROOT: web/auth
       PROXIES: 1
 
@@ -86,6 +88,7 @@ services:
       DATABASE_URL: ${ADMIN_DATABASE_URL:-postgres://sitka_admin:${ADMIN_DB_PASSWORD:-}@db/sitka}
       BASE_URL: ${ADMIN_URL:-http://localhost:8421}
       PUBLIC_URL: *public-url
+      SECRETS_KEY: *secrets-key
       WEB_ROOT: web/admin
     ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
 
