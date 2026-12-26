@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window only listens to events; it reaches sitkad through our own commands.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

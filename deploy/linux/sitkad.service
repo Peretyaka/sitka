@@ -4,7 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/sitkad
+ExecStart=sitkad
 Restart=on-failure
 StateDirectory=sitka
 StateDirectoryMode=0700

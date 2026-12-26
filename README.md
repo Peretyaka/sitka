@@ -3,7 +3,7 @@
 Self-hosted керування мережами WireGuard з кількома акаунтами й мережами одночасно.
 Рішення та план: [docs/architecture.md](docs/architecture.md).
 
-> Ранній етап: клієнт є лише для Linux.
+> Ранній етап: застосунок і CLI є лише для Linux.
 
 ## Запуск сервера
 
@@ -103,7 +103,21 @@ helm install sitka deploy/helm/sitka --set publicUrl=https://vpn.example.com --s
 `helm uninstall` лишає томи вбудованої БД і вузлів та Secret із паролями: повторне встановлення з
 тією ж назвою поверне дані.
 
-## Клієнт для Linux
+## Застосунок для Linux
+
+Збірка потребує лише Docker і pnpm. Пакет містить застосунок, демон зі службою systemd і CLI:
+
+```sh
+pnpm install && make desktop
+sudo dnf install ./.cache/desktop/release/bundle/rpm/*.rpm   # або apt install з каталогу deb
+sudo usermod -aG sitka $USER                                 # і вийдіть із системи та зайдіть знову
+```
+
+Члени групи `sitka` керують усіма акаунтами на цьому комп'ютері. Закрите вікно ховається в трей
+(у GNOME для значка потрібне розширення AppIndicator; повторний запуск знову покаже вікно). Мережі
+працюють і без вікна.
+
+## Командний рядок
 
 ```sh
 make cli
@@ -126,10 +140,11 @@ sudo bin/sitka status
 
 ```sh
 pnpm install
-make -j2 test
+make -j3 test
 make proto      # після змін у proto/
 make e2e        # справжні тунелі між контейнерами за NAT
 TAILSCALE=1 make e2e  # те саме, коли на пристрої вже працює Tailscale
+make e2e-desktop  # застосунок із пакета в Debian із systemd
 make helm       # чарт у тимчасовому Kubernetes (k3s у Docker)
 ```
 

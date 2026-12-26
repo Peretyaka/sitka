@@ -1,0 +1,71 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod daemon;
+mod tray;
+
+use serde_json::Value;
+use tauri::{AppHandle, Manager, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
+
+/// What the window may ask sitkad for.
+const CALLS: [&str; 12] = [
+    "accounts",
+    "networks",
+    "status",
+    "signin",
+    "signin-wait",
+    "enroll",
+    "logout",
+    "up",
+    "down",
+    "share",
+    "unshare",
+    "exit",
+];
+
+#[tauri::command]
+async fn call(name: String, request: Value) -> Result<Value, daemon::Error> {
+    if !CALLS.contains(&name.as_str()) {
+        return Err(daemon::Error::failed(format!("unknown call {name}")));
+    }
+    tauri::async_runtime::spawn_blocking(move || daemon::call(&name, &request))
+        .await
+        .map_err(daemon::Error::failed)?
+}
+
+/// Opens a sign-in page. The address comes from a server, so nothing but a web
+/// page may be opened.
+#[tauri::command]
+fn open_in_browser(app: AppHandle, url: String) -> Result<(), String> {
+    let web = tauri::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "https" | "http"));
+    if !web {
+        return Err("not a web address".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        // Must be the first plugin. Starting the app again shows its window, which
+        // also helps on desktops without a tray.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![call, open_in_browser, tray::set_tray])
+        .setup(|app| Ok(tray::create(app.handle())?))
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("cannot start the app");
+}

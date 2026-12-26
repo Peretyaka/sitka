@@ -3,20 +3,26 @@ export HOST_GID := $(shell id -g)
 export TEST_DATABASE_URL := postgres://sitka:sitka@127.0.0.1:55432/sitka
 DEV := docker compose -f compose.dev.yaml
 
-.PHONY: proto dev test test-api test-core e2e helm images cli
+DESKTOP := docker run --rm --init -u $(HOST_UID):$(HOST_GID) -v $(CURDIR):/src -w /src/apps/desktop \
+	-e HOME=/src/.cache -e CARGO_HOME=/src/.cache/cargo -e CARGO_TARGET_DIR=/src/.cache/desktop sitka-desktop-dev
+
+.PHONY: proto dev test test-api test-core test-desktop e2e e2e-desktop helm images cli desktop desktop-image
 
 dev:
 	mkdir -p .cache
 	$(DEV) up -d --wait
 
-# make -j2 test запускає обидві частини паралельно
-test: test-api test-core
+# make -j3 test запускає всі частини паралельно
+test: test-api test-core test-desktop
 
 test-api: dev
 	pnpm test
 
 test-core: dev
 	$(DEV) exec -T go sh -c 'test -z "$$(gofmt -l .)" && go vet ./... && go test -race ./...'
+
+test-desktop: desktop-image
+	$(DESKTOP) sh -c 'cd src-tauri && cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked'
 
 # Генерує код із proto/; результат зберігається в git
 proto: dev
@@ -26,6 +32,10 @@ proto: dev
 # Справжні тунелі між контейнерами
 e2e: cli images
 	./test/e2e/run.sh
+
+e2e-desktop: desktop images
+	docker compose -f test/e2e/compose.yaml -f test/e2e/desktop.yaml build -q desktop
+	./test/e2e/desktop.sh
 
 # Чарт у тимчасовому Kubernetes. Не разом з e2e: стенди мають спільні адреси
 helm: cli images
@@ -39,3 +49,10 @@ images:
 
 cli: dev
 	$(DEV) exec -T -e CGO_ENABLED=0 go go build -trimpath -o ../bin/ ./cmd/...
+
+desktop-image:
+	docker build -q -t sitka-desktop-dev - < apps/desktop/Dockerfile
+
+# Пакети deb і rpm із застосунком, демоном і CLI: .cache/desktop/release/bundle
+desktop: cli desktop-image
+	$(DESKTOP) pnpm tauri build

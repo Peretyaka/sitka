@@ -6,3 +6,4 @@ out/
 node_modules/
 .env
 next-env.d.ts
+apps/desktop/src-tauri/gen/

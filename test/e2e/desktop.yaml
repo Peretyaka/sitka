@@ -1,0 +1,15 @@
+# Додаток до compose.yaml: комп'ютер із застосунком, встановленим із пакета.
+services:
+  desktop:
+    build: {context: ., dockerfile: desktop.Dockerfile}
+    image: sitka-e2e-desktop
+    hostname: desktop
+    cap_add: [NET_ADMIN, SYS_ADMIN]
+    security_opt: [writable-cgroups=true, seccomp=unconfined, label=disable]
+    devices: [/dev/net/tun]
+    tmpfs: [/run, /run/lock]
+    environment: {container: docker}
+    volumes: ["../../.cache/desktop/release/bundle:/bundle:ro", "./desktop-ui.mjs:/ui.mjs:ro"]
+    extra_hosts: ["sitka.test:172.31.250.10"]
+    networks: [lan-a]
+    depends_on: [router-a]

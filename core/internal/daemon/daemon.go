@@ -541,6 +541,7 @@ type PeerStatus struct {
 }
 
 type Status struct {
+	ID      string       `json:"id"` // of the network
 	Network string       `json:"network"`
 	Server  string       `json:"server"`
 	Email   string       `json:"email"`
@@ -570,7 +571,8 @@ type RouteStatus struct {
 }
 
 func (t *tunnel) status() Status {
-	s := Status{Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}, Exits: []string{}}
+	s := Status{ID: t.link.NetworkID, Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}, Exits: []string{},
+		Routes: []RouteStatus{}, Shared: []netip.Prefix{}, Offered: []netip.Prefix{}}
 	t.d.mu.Lock()
 	exit := t.link.Exit
 	s.Exit = t.link.ExitName
@@ -588,12 +590,12 @@ func (t *tunnel) status() Status {
 	if err != nil {
 		s.Error = err.Error()
 	}
-	s.Routes, s.Shared, s.Offered = t.routes, t.shared, t.offered
+	s.Routes, s.Shared, s.Offered = append(s.Routes, t.routes...), append(s.Shared, t.shared...), append(s.Offered, t.offered...)
 	for _, n := range t.exits {
 		s.Exits = append(s.Exits, n.Name)
 	}
 	if t.gives {
-		s.Shared = append(slices.Clone(s.Shared), everything)
+		s.Shared = append(s.Shared, everything)
 	}
 	if t.zone != nil {
 		s.Domain, s.DNS = t.zone.Domain(), t.d.resolves.Load()
