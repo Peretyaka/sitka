@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="208" fill="#17694f"/>
-  <g stroke="#fff" stroke-width="44" fill="#fff">
-    <path d="M512 300 296 676h432z" fill="none" stroke-linejoin="round"/>
-    <circle cx="512" cy="300" r="78" stroke="none"/><circle cx="296" cy="676" r="78" stroke="none"/><circle cx="728" cy="676" r="78" stroke="none"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 68 68" fill="none">
+  <!-- The light edge keeps the dark diamond visible on dark panels. -->
+  <path stroke="#fdf6e6" stroke-width="10.3" d="M3.52 3.52L16.57 16.57M22.59 22.59L41.41 41.41M47.43 47.43L60.48 60.48M60.48 3.52L35.01 28.99M28.99 35.01L3.52 60.48M41.41 16.57L32.00 7.16L7.16 32.00L16.57 41.41M22.59 47.43L32.00 56.84L56.84 32.00L47.43 22.59"/>
+  <path stroke="#f59a00" stroke-width="7.3" d="M4.58 4.58L15.51 15.51M23.65 23.65L40.35 40.35M48.49 48.49L59.42 59.42"/>
+  <path stroke="#e2502a" stroke-width="7.3" d="M59.42 4.58L36.07 27.93M27.93 36.07L4.58 59.42"/>
+  <path stroke="#2a2110" stroke-width="7.3" d="M40.35 15.51L32.00 7.16L7.16 32.00L15.51 40.35M23.65 48.49L32.00 56.84L56.84 32.00L48.49 23.65"/>
 </svg>

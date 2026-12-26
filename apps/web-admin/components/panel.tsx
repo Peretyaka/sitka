@@ -1,5 +1,5 @@
 import { useEffect, useState, type FC } from 'react';
-import { Alert, api } from '@sitka/ui';
+import { Alert, api, FadeScroll, Logo } from '@sitka/ui';
 import { Devices, Groups, Keys, Members, Names, Networks, OrganizationLog, Routers, Routes } from './organization';
 import { Organizations, PlatformLog, Providers, Users } from './platform';
 import type { Me } from './types';
@@ -40,32 +40,33 @@ export function Panel({ onSignedOut }: { onSignedOut: () => void }) {
   const sections = platform ? PLATFORM : ORGANIZATION;
   const current = Object.hasOwn(sections, section) ? section : Object.keys(sections)[0]!;
   const Section = sections[current]!;
+  const place = `${platform ? 'platform' : org?.id}/${current}`; // a new place starts from the top
 
   const links = (names: string[], prefix: string, active: boolean) => names.map((name) => (
     <a key={name} href={`#${prefix}/${encodeURIComponent(name)}`} aria-current={active && name === current ? 'page' : undefined}>{name}</a>
   ));
   return (
     <div className="panel">
-      <nav className="side">
-        <h2>Sitka</h2>
+      <nav className="side glass">
+        <Logo />
         {org && (
-          <>
-            <select aria-label="Organization" value={org.id} onChange={(e) => { location.hash = `${e.target.value}/${platform ? '' : current}`; }}>
-              {managed.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-            {links(Object.keys(ORGANIZATION), org.id, !platform)}
-          </>
+          <select aria-label="Organization" value={org.id} onChange={(e) => { location.hash = `${e.target.value}/${platform ? '' : current}`; }}>
+            {managed.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
         )}
-        {me.is_platform_admin && <><div className="group">Platform</div>{links(Object.keys(PLATFORM), 'platform', platform)}</>}
+        <FadeScroll current={place}>
+          {org && links(Object.keys(ORGANIZATION), org.id, !platform)}
+          {me.is_platform_admin && <><div className="group">Platform</div>{links(Object.keys(PLATFORM), 'platform', platform)}</>}
+        </FadeScroll>
         <div className="bottom">
           {me.email}<br />
           <button className="link" onClick={() => api('POST', '/logout').then(onSignedOut, (e: Error) => setError(e.message))}>Sign out</button>
         </div>
       </nav>
-      <main className="content">
+      <main key={place} className="content">
         <h1>{current}</h1>
         <Alert>{error}</Alert>
-        <Section key={`${platform ? 'platform' : org?.id}/${current}`} org={platform ? '' : `/organizations/${org!.id}`} me={me} reloadMe={reloadMe} />
+        <Section org={platform ? '' : `/organizations/${org!.id}`} me={me} reloadMe={reloadMe} />
       </main>
     </div>
   );

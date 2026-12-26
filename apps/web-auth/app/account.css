@@ -1,8 +1,12 @@
 .page { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem; display: grid; gap: 1rem; }
 .page header, .device { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.page > .logo { height: 2.4rem; margin-bottom: .75rem; }
 .page h1, .device p, .page .card > p:last-child { margin: 0; }
 .page .card > h2 { margin-bottom: .75rem; }
 .device { padding: .7rem 0; border-top: 1px solid var(--line); }
 .device button { flex-shrink: 0; }
 .page form.stack { max-width: 20rem; }
-.done { color: var(--accent); }
+.done { color: var(--ok); }
+@media (min-width: 45rem) {
+  .page { max-width: none; height: 100vh; overflow-y: auto; align-content: start; padding-inline: max(1rem, calc(50% - 22rem)); }
+}

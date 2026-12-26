@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, api, ApiError, Form, SignIn, ssoError, useAction, type Provider } from '@sitka/ui';
+import { Alert, api, ApiError, Brand, Form, Logo, SignIn, ssoError, useAction, type Provider } from '@sitka/ui';
 
 interface Account { email: string; has_password: boolean }
 interface Device {
@@ -48,6 +48,7 @@ export default function Page() {
     return (
       <main className="center">
         <div className="card">
+          <Brand />
           <h1>Your account</h1>
           {account === undefined ? <Alert>{action.error}</Alert> : (
             <SignIn providers={providers} action={action} ssoPath="/account/sso"
@@ -59,6 +60,7 @@ export default function Page() {
   }
   return (
     <main className="page">
+      <Logo />
       <header>
         <div><h1>Your account</h1><div className="muted">{account.email}</div></div>
         <button disabled={action.busy} onClick={() => run(async () => { await api('POST', '/account/logout'); await load(); })}>Sign out</button>

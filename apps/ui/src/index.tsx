@@ -1,5 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 
+export { FadeScroll } from './fade-scroll';
+export { Brand, Logo } from './logo';
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }

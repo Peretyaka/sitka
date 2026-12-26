@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Form, useAction } from '@sitka/ui';
+import { Alert, Brand, Form, useAction } from '@sitka/ui';
 import { call, openInBrowser, type SignIn } from './daemon';
 
 export function AddAccount({ first, onCancel, onDone }: { first: boolean; onCancel: () => void; onDone: () => void }) {
@@ -42,6 +42,7 @@ export function AddAccount({ first, onCancel, onDone }: { first: boolean; onCanc
   return (
     <main className="center">
       <div className="card">
+        <Brand />
         <h1>{first ? 'Welcome to Sitka' : 'Add account'}</h1>
         <p className="muted">{first ? 'Enter the address of your server. You can add more accounts later.' : 'Accounts you already use stay signed in.'}</p>
         <Alert>{error}</Alert>

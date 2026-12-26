@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, useAction } from '@sitka/ui';
+import { Alert, Brand, FadeScroll, Logo, useAction } from '@sitka/ui';
 import { accountKey, call, DaemonError, networkKey, openInBrowser, setTray, type Account, type Network, type Status } from './daemon';
 import { NetworkCard } from './network';
 import { AddAccount } from './sign-in';
@@ -95,17 +95,20 @@ export function App() {
 
   return (
     <div className="layout">
-      <nav aria-label="Accounts">
-        <button className="account" aria-current={!account} onClick={() => select('')}>
-          <span className="avatar all">∗</span><span className="who"><b>All networks</b></span>
-        </button>
-        {accounts.map((a) => (
-          <button key={accountKey(a)} className="account" title={`${a.email} – ${host(a.server)}`} aria-current={account === a} onClick={() => select(accountKey(a))}>
-            <span className="avatar">{a.email.charAt(0).toUpperCase()}</span>
-            <span className="who"><b>{a.email}</b><small>{host(a.server)}</small></span>
-            {connected(a) > 0 && <span className="count" title="Connected networks">{connected(a)}</span>}
+      <nav className="glass" aria-label="Accounts">
+        <Logo />
+        <FadeScroll current={selected}>
+          <button className="account" aria-current={!account} onClick={() => select('')}>
+            <span className="avatar all">∗</span><span className="who"><b>All networks</b></span>
           </button>
-        ))}
+          {accounts.map((a, i) => (
+            <button key={accountKey(a)} className="account" title={`${a.email} – ${host(a.server)}`} aria-current={account === a} onClick={() => select(accountKey(a))}>
+              <span className={`avatar c${i % 6}`}>{a.email.charAt(0).toUpperCase()}</span>
+              <span className="who"><b>{a.email}</b><small>{host(a.server)}</small></span>
+              {connected(a) > 0 && <span className="count" title="Connected networks">{connected(a)}</span>}
+            </button>
+          ))}
+        </FadeScroll>
         <button className="add" onClick={() => setAdding(true)}>Add account</button>
       </nav>
       <main>
@@ -145,6 +148,7 @@ function Unavailable({ failure }: { failure: DaemonError }) {
   return (
     <main className="center">
       <div className="card">
+        <Brand />
         <h1>{denied ? 'Permission needed' : 'The Sitka service is not running'}</h1>
         <p>{denied ? 'To control networks on this computer, join the group sitka, then log out and back in:' : 'Start it with this command:'}</p>
         <code className="command">{denied ? 'sudo usermod -aG sitka $USER' : 'sudo systemctl enable --now sitkad'}</code>

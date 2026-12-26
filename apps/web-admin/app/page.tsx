@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { renderSVG } from 'uqr';
-import { Alert, api, ApiError, Form, SignIn, ssoError, useAction, type Provider } from '@sitka/ui';
+import { Alert, api, ApiError, Brand, Form, SignIn, ssoError, useAction, type Provider } from '@sitka/ui';
 import { Panel } from '../components/panel';
 
 interface Session { email: string; mfa: 'setup' | 'required' | 'passed' }
@@ -38,7 +38,8 @@ function FirstFactor({ onDone }: { onDone: () => Promise<void> }) {
   }, []);
   return (
     <div className="card">
-      <h1>Sitka admin</h1>
+      <Brand />
+      <h1>Administration</h1>
       <SignIn
         providers={providers} action={action} ssoPath="/sso"
         onPassword={async (values) => { await api('POST', '/login', values); await onDone(); }}
@@ -55,6 +56,7 @@ function SecondFactor({ session, onDone }: { session: Session; onDone: () => Pro
 
   return (
     <div className="card">
+      <Brand />
       <h1>Two-factor sign-in</h1>
       {session.mfa === 'setup' && !setup ? (
         <>

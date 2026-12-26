@@ -32,21 +32,19 @@ fn menu(app: &AppHandle, items: &[Item]) -> tauri::Result<Menu<Wry>> {
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let mut tray =
-        TrayIconBuilder::with_id(ID).tooltip("Sitka").menu(&menu(app, &[])?).on_menu_event(|app, event| {
-            match event.id().as_ref() {
-                OPEN => crate::show(app),
-                QUIT => app.exit(0),
-                id => {
-                    if let Some(network) = id.strip_prefix(NETWORK) {
-                        let _ = app.emit("toggle", network);
-                    }
+    // One colour that is visible on light and dark panels.
+    let icon = tauri::include_image!("icons/tray.png");
+    let tray = TrayIconBuilder::with_id(ID).icon(icon).tooltip("Sitka").menu(&menu(app, &[])?).on_menu_event(
+        |app, event| match event.id().as_ref() {
+            OPEN => crate::show(app),
+            QUIT => app.exit(0),
+            id => {
+                if let Some(network) = id.strip_prefix(NETWORK) {
+                    let _ = app.emit("toggle", network);
                 }
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+        },
+    );
     tray.build(app)?;
     Ok(())
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, api, Form, SignIn, ssoError, useAction, type Provider } from '@sitka/ui';
+import { Alert, api, Brand, Form, SignIn, ssoError, useAction, type Provider } from '@sitka/ui';
 
 interface Device { code: string; name: string; providers: Provider[] }
 
@@ -27,6 +27,7 @@ export default function Page() {
   return (
     <main className="center">
       <div className="card">
+        <Brand />
         {done ? (
           <>
             <h1>You are signed in</h1>
