@@ -173,10 +173,13 @@ func (b *Bind) Listen(port uint16) error {
 	return nil
 }
 
-func (b *Bind) receive(from *endpoint, c net.Conn) {
+func (b *Bind) receive(p *Peer, c net.Conn) {
 	b.pump(func(buf []byte) (int, conn.Endpoint, error) {
 		n, err := c.Read(buf)
-		return n, from, err
+		if err == nil {
+			p.heard.Store(true)
+		}
+		return n, p.ep, err
 	})
 }
 

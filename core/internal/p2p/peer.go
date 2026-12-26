@@ -26,6 +26,7 @@ const (
 	disconnectedTimeout = 5 * time.Second
 	failedTimeout       = 10 * time.Second
 	keepalive           = 2 * time.Second
+	quiet               = 500 * time.Millisecond
 )
 
 // Config describes how this node reaches others.
@@ -67,6 +68,7 @@ type Peer struct {
 	// The latest handshake attempted while disconnected. WireGuard would only
 	// repeat it after five seconds.
 	handshake atomic.Pointer[[]byte]
+	heard     atomic.Bool // something arrived over the current connection
 	path      atomic.Pointer[string]
 }
 
@@ -234,10 +236,9 @@ func (p *Peer) run(ctx context.Context) {
 				}
 				p.conn.Store(cur.conn)
 				p.setPath(cur.agent)
-				go p.bind.receive(p.ep, cur.conn)
-				if b := p.handshake.Swap(nil); b != nil {
-					cur.conn.Write(*b)
-				}
+				p.heard.Store(false)
+				go p.bind.receive(p, cur.conn)
+				p.greet(cur.conn)
 			case ice.ConnectionStateFailed:
 				id := cur.id
 				drop()
@@ -268,6 +269,26 @@ func (p *Peer) run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// greet passes the waiting handshake on. If both sides did it at once, each would
+// answer the other and take neither answer, and WireGuard would stay silent until
+// the next keepalive. So the answering side only does it if it hears nothing.
+func (p *Peer) greet(c *ice.Conn) {
+	send := func() {
+		if b := p.handshake.Swap(nil); b != nil {
+			c.Write(*b)
+		}
+	}
+	if p.offers {
+		send()
+		return
+	}
+	time.AfterFunc(quiet, func() {
+		if p.conn.Load() == c && !p.heard.Load() {
+			send()
+		}
+	})
 }
 
 func (p *Peer) avoid(c ice.Candidate) bool {

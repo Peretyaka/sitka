@@ -8,6 +8,7 @@ import (
 
 	"github.com/pion/stun/v4"
 	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/device"
 )
 
 type side struct {
@@ -82,6 +83,51 @@ func TestPeersConnectAndRecover(t *testing.T) {
 	b.peer.Receive([]byte(`{"type":"offer","id":"bogus","ufrag":"x","pwd":"y"}`))
 	exchange(t, a, b, keyB)
 	exchange(t, b, a, keyA)
+}
+
+func TestHandshakesDoNotCross(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		fromA, fromB     bool // who has a handshake waiting; a makes offers
+		reachB, reachesA bool
+	}{
+		{"both", true, true, true, false},
+		{"only the answering side", false, true, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, b, keyA, keyB := connectSides(t)
+			hello := func(from *side, key string) {
+				ep, _ := from.bind.ParseEndpoint(key)
+				from.bind.Send([][]byte{{device.MessageInitiationType, 0, 0, 0}}, ep)
+			}
+			if c.fromA {
+				hello(a, keyB)
+			}
+			if c.fromB {
+				hello(b, keyA)
+			}
+			arrives := func(s *side) chan bool {
+				got := make(chan bool, 1)
+				go func() {
+					_, err := s.recv([][]byte{make([]byte, maxPacket)}, make([]int, 1), make([]conn.Endpoint, 1))
+					got <- err == nil
+				}()
+				return got
+			}
+			atA, atB := arrives(a), arrives(b)
+			a.peer.SetOnline(true)
+			b.peer.SetOnline(true)
+			for end := time.Now().Add(10 * time.Second); a.peer.Path() == "" || b.peer.Path() == ""; time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("not connected")
+				}
+			}
+			time.Sleep(3 * quiet)
+			if len(atA) == 1 != c.reachesA || len(atB) == 1 != c.reachB {
+				t.Fatalf("arrived at a: %v, at b: %v", len(atA) == 1, len(atB) == 1)
+			}
+		})
+	}
 }
 
 func TestSendWithoutPeerIsDropped(t *testing.T) {
