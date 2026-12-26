@@ -5,7 +5,7 @@ services:
     image: sitka-e2e-desktop
     hostname: desktop
     cap_add: [NET_ADMIN, SYS_ADMIN]
-    security_opt: [writable-cgroups=true, seccomp=unconfined, label=disable]
+    security_opt: [writable-cgroups=true, seccomp=unconfined, label=disable, apparmor=unconfined]
     devices: [/dev/net/tun]
     tmpfs: [/run, /run/lock]
     environment: {container: docker}

@@ -8,7 +8,7 @@ JAR=$(mktemp) SHOTS=${SHOTS:-}
 finish() {
   code=$?
   rm -f "$JAR"
-  [ $code = 0 ] || { shot failure; on desktop journalctl -u sitkad --no-pager -n 15; on desktop tail -5 /tmp/driver.log; } || true
+  [ $code = 0 ] || { dc logs --tail 15 desktop; shot failure; on desktop journalctl -u sitkad --no-pager -n 15; on desktop tail -5 /tmp/driver.log; } || true
   [ -n "${KEEP:-}" ] || dc down -v -t 2 >/dev/null 2>&1 || true
   exit $code
 }
