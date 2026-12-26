@@ -15,6 +15,8 @@ finish() {
 trap finish EXIT
 step() { echo "== [${SECONDS}s] $*"; }
 die() { echo "FAIL: $*" >&2; exit 1; }
+# Reads everything: grep -q stops early, and with pipefail the command before it then fails.
+has() { local all; all=$(cat); grep -q "$@" <<<"$all"; }
 retry() { for _ in $(seq 40); do "$@" >/dev/null 2>&1 && return; sleep 1; done; die "timed out: $*"; }
 on() { local node=$1; shift; dc exec -T "$node" "$@"; }
 sitka() { local node=$1; shift; on "$node" /sitka/sitka "$@"; }
@@ -129,10 +131,10 @@ tray() { # calls the menu as a desktop panel does
     done' "$@"
 }
 layout() { tray GetLayout -- 0 -1 '[]'; }
-retry eval 'layout | grep -q "second / lab (alice@work.example)"'
+retry eval 'layout | has "second / lab (alice@work.example)"'
 item=$(layout | grep -oE "\([0-9]+, \{[^}]*first / office[^}]*" | grep -oE '^\([0-9]+' | tr -d '(')
 tray Event "$item" clicked '<0>' 0 >/dev/null
-off() { ! on desktop ip route | grep -q '^10.7.0.0/24'; }
+off() { ! on desktop ip route | has '^10.7.0.0/24'; }
 retry off
 on desktop ping -c1 -W1 198.19.0.1 >/dev/null || die "the tray disconnected another network"
 

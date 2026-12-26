@@ -18,6 +18,8 @@ finish() {
 trap finish EXIT
 step() { echo "== [${SECONDS}s] $*"; }
 die() { echo "FAIL: $*" >&2; exit 1; }
+# Reads everything: grep -q stops early, and with pipefail the command before it then fails.
+has() { local all; all=$(cat); grep -q "$@" <<<"$all"; }
 retry() { for _ in $(seq 60); do "$@" >/dev/null 2>&1 && return; sleep 1; done; die "timed out: $*"; }
 on() { local node=$1; shift; dc exec -T "$node" "$@"; }
 sitka() { local node=$1; shift; on "$node" /sitka/sitka "$@"; }
@@ -110,7 +112,7 @@ api POST "$O/routes" "{\"cidr\":\"10.43.0.0/16\",\"node_id\":\"$(node_id sitka-c
 retry on alice wget -T 2 -qO- "http://$(kubectl get svc sitka-api-public -o jsonpath='{.spec.clusterIP}'):3000/healthz"
 sitka alice up management
 retry on alice wget -T 2 -qO- http://10.255.0.1/healthz
-on alice wget -qO- http://10.255.0.1/ | grep -q 'Sitka admin' || die "the admin panel over VPN"
+on alice wget -qO- http://10.255.0.1/ | has 'Sitka admin' || die "the admin panel over VPN"
 
 step "other pods reach only the public part"
 kubectl create namespace other >/dev/null

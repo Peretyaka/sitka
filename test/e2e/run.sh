@@ -15,6 +15,8 @@ finish() {
 trap finish EXIT
 step() { echo "== [${SECONDS}s] $*"; }
 die() { echo "FAIL: $*" >&2; exit 1; }
+# Reads everything: grep -q stops early, and with pipefail the command before it then fails.
+has() { local all; all=$(cat); grep -q "$@" <<<"$all"; }
 retry() { for _ in $(seq 40); do "$@" >/dev/null 2>&1 && return; sleep 1; done; die "timed out: $*"; }
 on() { local node=$1; shift; dc exec -T "$node" "$@"; }
 sitka() { local node=$1; shift; on "$node" /sitka/sitka "$@"; }
@@ -50,10 +52,10 @@ login() { printf '%s\n' "$PASS" | sitka "$1" login http://sitka.test "$2"; }
 sitka bob login http://sitka.test >"$SIGNIN" & signin=$! # in a browser
 code() { grep -o 'code=[A-Z-]*' "$SIGNIN"; }
 retry code
-on alice wget -qO- http://sitka.test/ | grep -q '<script' || die "the sign-in page is not served"
+on alice wget -qO- http://sitka.test/ | has '<script' || die "the sign-in page is not served"
 on alice wget -qO- --header 'content-type: application/json' --post-data "{\"email\":\"bob@example.com\",\"password\":\"$PASS\"}" \
   "http://sitka.test/v1/device/$(code | cut -d= -f2)/approve" >/dev/null
-wait $signin; sitka bob accounts | grep -q bob@example.com || die "browser sign-in failed"
+wait $signin; sitka bob accounts | has bob@example.com || die "browser sign-in failed"
 login carol carol@example.com
 login alice alice@home.example; login alice alice@work.example
 sitka bob up office; sitka carol up office
@@ -61,8 +63,8 @@ if sitka alice up office 2>/dev/null; then die "an ambiguous name was accepted";
 sitka alice up first/office; sitka alice up second/office
 
 step "both networks at once, bob and carol both own 10.7.0.1"
-on bob ip -4 addr show sitka0 | grep -q 'inet 10.7.0.1/32' || die "bob's address"
-on carol ip -4 addr show sitka0 | grep -q 'inet 10.7.0.1/32' || die "carol's address"
+on bob ip -4 addr show sitka0 | has 'inet 10.7.0.1/32' || die "bob's address"
+on carol ip -4 addr show sitka0 | has 'inet 10.7.0.1/32' || die "carol's address"
 retry on alice ping -c1 -W1 10.7.0.1
 retry on alice ping -c1 -W1 198.19.0.1
 for n in bob carol; do
@@ -71,7 +73,7 @@ done
 [ "$(on alice wget -qO- http://10.7.0.1/name)" = bob ] || die "10.7.0.1 is not bob"
 [ "$(on alice wget -qO- http://198.19.0.1/name)" = carol ] || die "198.19.0.1 is not carol"
 on alice httpd -h /etc
-on carol wget -qO- http://10.7.0.2/hostname | grep -qx alice || die "carol cannot open a connection to alice"
+on carol wget -qO- http://10.7.0.2/hostname | has -x alice || die "carol cannot open a connection to alice"
 
 if [ -n "${TAILSCALE:-}" ]; then
   step "Tailscale on the same device"
@@ -118,7 +120,7 @@ retry on alice ping -c1 -W1 "$MIK"
 [ "$(on alice wget -T 5 -qO- http://192.168.88.1/name)" = mikrotik ] || die "the router's subnet"
 on mikrotik ping -c1 -W2 10.7.0.2 >/dev/null || die "the router cannot reach alice"
 if on alice wget -T 2 -qO- http://172.31.252.50/name 2>/dev/null; then die "a subnet is open without its owner's consent"; fi
-sitka bob status | grep -q 'shares' && die "bob shares without consent"
+sitka bob status | has 'shares' && die "bob shares without consent"
 sitka bob share first/office 172.31.252.0/24
 retry on alice wget -T 2 -qO- http://172.31.252.50/name
 [ "$(on alice wget -qO- http://172.31.252.50/name)" = printer ] || die "the shared subnet"
@@ -149,21 +151,21 @@ END
 refused git.office SERVFAIL || die "a name with two meanings was answered"
 refused none.office NXDOMAIN || die "an unknown name"
 refused example.com REFUSED || die "a name of the internet was answered"
-sitka alice status | grep -q 'names end with .office, but' || die "status does not tell that names are not in use"
+sitka alice status | has 'names end with .office, but' || die "status does not tell that names are not in use"
 login laptop alice@home.example; sitka laptop up office
 lookup() { on laptop getent -s resolve ahostsv4 "$1" | awk 'NR == 1 {print $1}'; } # as programs do
 looked_up() { [ "$(lookup "$1")" = "$2" ]; }
 retry looked_up printer.office 172.31.252.50
 looked_up mikrotik.office.sitka "$MIK" || die "names in programs"
-on laptop resolvectl domain sitka0; on laptop resolvectl default-route sitka0 | grep -q no || die "all queries go to the VPN"
-sitka laptop status | grep -q 'names end with .office$' || die "status of names"
+on laptop resolvectl domain sitka0; on laptop resolvectl default-route sitka0 | has no || die "all queries go to the VPN"
+sitka laptop status | has 'names end with .office$' || die "status of names"
 sitka laptop down office
-on laptop resolvectl domain sitka0 | grep -q office && die "domains are left after disconnecting"
+on laptop resolvectl domain sitka0 | has office && die "domains are left after disconnecting"
 sitka laptop up office >/dev/null
 retry looked_up bob-bob.office 10.7.0.1 # the first network again
 sitka laptop down office
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":true}' >/dev/null
-hidden() { ! sitka alice status | grep -q bob@example.com && ! on alice ping -c1 -W1 10.7.0.1; }
+hidden() { ! sitka alice status | has bob@example.com && ! on alice ping -c1 -W1 10.7.0.1; }
 retry hidden
 on alice ping -c1 -W2 "$MIK" >/dev/null || die "isolation cut a router"
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":false}' >/dev/null
@@ -177,7 +179,7 @@ A=$(wan router-a) B=$(wan router-b)
 through "$A" || die "the website sees $(seen alice), not $A"
 if sitka alice exit first/office bob 2>/dev/null; then die "an exit without the administrator's permission"; fi
 api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":true}' >/dev/null
-offered() { sitka alice status | grep -q 'internet access is possible through bob'; }
+offered() { sitka alice status | has 'internet access is possible through bob'; }
 retry offered
 sitka alice exit first/office bob
 if seen alice 2>/dev/null; then die "bob gives internet access without consent"; fi
@@ -188,10 +190,10 @@ on alice ping -c1 -W2 203.0.113.10 >/dev/null || die "ping through the exit"
 on alice ping -c1 -W1 198.19.0.1 >/dev/null || die "the exit broke the other network"
 named alice printer.sitka-e2e_lan-b 172.31.252.50 || die "names are not looked up at the exit"
 if on alice wget -T 2 -qO- http://sitka.test/healthz 2>/dev/null; then die "a private address outside the networks is reachable"; fi
-sitka alice networks | grep -q second/office || die "sitka cannot reach its own server"
-on alice ip -6 rule | grep -q 20852 || die "IPv6 is not blocked"
+sitka alice networks | has second/office || die "sitka cannot reach its own server"
+on alice ip -6 rule | has 20852 || die "IPv6 is not blocked"
 api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":false}' >/dev/null
-blocked() { sitka alice status | grep -q 'internet traffic is blocked' && ! seen alice; }
+blocked() { sitka alice status | has 'internet traffic is blocked' && ! seen alice; }
 retry blocked
 api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":true}' >/dev/null
 retry through "$B"
@@ -199,7 +201,7 @@ dc restart -t 3 alice 2>/dev/null
 retry through "$B"
 sitka alice exit off
 through "$A" || die "internet traffic does not go directly again"
-if on alice ip rule | grep -q 20852; then die "rules are left"; fi
+if on alice ip rule | has 20852; then die "rules are left"; fi
 
 step "restart keeps networks and addresses"
 dc restart -t 3 alice 2>/dev/null
@@ -214,7 +216,7 @@ dc start api-public api-internal coordinator proxy 2>/dev/null
 retry on alice wget -qO- http://sitka.test/healthz
 retry on alice ping -c1 -W1 198.19.0.1 # the relay is back
 echo "relay is back at ${SECONDS}s"
-synced() { ! sitka alice status | grep -q problem; }
+synced() { ! sitka alice status | has problem; }
 retry synced
 
 step "carol's network opens UDP, and the relay is not needed any more"
@@ -228,7 +230,7 @@ step "revoked access cuts one network only"
 api DELETE "/organizations/$ORG1/network-users/$NET1/$BOB" >/dev/null
 gone() { ! on alice ping -c1 -W1 10.7.0.1; }
 start=$(date +%s%N); retry gone; echo "cut after about $((($(date +%s%N) - start) / 1000000)) ms"
-no_iface() { ! on bob ip route | grep -q sitka0; }
+no_iface() { ! on bob ip route | has sitka0; }
 retry no_iface
 on alice ping -c1 -W1 198.19.0.1 >/dev/null || die "the other network was affected"
 
@@ -241,7 +243,7 @@ node_up() { api GET "/organizations/$ORG1/nodes" | jq -e 'any(.key == "admin")';
 retry node_up
 sitka alice up first/management
 retry on alice wget -qO- http://10.255.0.1/healthz
-on alice wget -qO- http://10.255.0.1/ | grep -q 'Sitka admin' || die "the admin panel is not served"
+on alice wget -qO- http://10.255.0.1/ | has 'Sitka admin' || die "the admin panel is not served"
 GATE=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(dc --profile admin-vpn ps -q admin-vpn)")
 if on router-a wget -T 3 -qO- "http://$GATE/healthz" 2>/dev/null; then die "the panel is reachable outside the VPN"; fi
 api DELETE "/organizations/$ORG1/keys/$(jq -r .id <<<"$KEYS")" >/dev/null
@@ -252,15 +254,15 @@ step "down and logout"
 start=$SECONDS
 sitka alice down second/office
 [ $((SECONDS - start)) -lt 5 ] || die "disconnecting is slow"
-if on alice ip route | grep -q 198.19.0; then die "route is still there"; fi
+if on alice ip route | has 198.19.0; then die "route is still there"; fi
 sitka alice logout http://sitka.test alice@work.example
-sitka alice accounts | grep -q work.example && die "account is still there"
+sitka alice accounts | has work.example && die "account is still there"
 api GET "/organizations/$ORG2/nodes" | jq -e 'all(.user != "alice@work.example")' >/dev/null || die "logout left the node behind"
 
 step "a removed device stays out"
 id=$(api GET "/organizations/$ORG2/nodes" | jq -r '.[] | select(.name == "carol") | .id')
 api DELETE "/organizations/$ORG2/nodes/$id" >/dev/null
-removed() { sitka carol status | grep -q 'removed by an administrator'; }
+removed() { sitka carol status | has 'removed by an administrator'; }
 retry removed
 api GET "/organizations/$ORG2/nodes" | jq -e 'length == 0' >/dev/null || die "the device came back"
 echo "PASS in ${SECONDS}s"
