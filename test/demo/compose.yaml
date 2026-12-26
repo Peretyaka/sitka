@@ -1,5 +1,5 @@
-# Стенд, щоб поклацати інтерфейс: сервер із даними й кілька пристроїв. Мережа комп'ютера не
-# змінюється: демон застосунку теж працює в контейнері. Запуск: make demo
+# A stand for trying the interface: a server with data and several devices. The network of the
+# computer is not changed: the daemon of the app runs in a container too. Start: make demo
 name: sitka-demo
 x-api: &api
   image: sitka-api:dev
@@ -53,7 +53,7 @@ services:
     ports: ["127.0.0.1:8420:8420"]
     networks: {default: {ipv4_address: 172.31.249.10}}
 
-  # Ваш комп'ютер: ним керує застосунок через сокет у .cache/demo/run.
+  # Your computer: the app controls it through the socket in .cache/demo/run.
   computer:
     <<: *node
     build: {context: ../e2e, dockerfile: resolved.Dockerfile}
@@ -73,7 +73,7 @@ services:
         /usr/lib/systemd/systemd-resolved &
         exec /sitka/sitkad -insecure-http
 
-  # Сервери. Ключі створює run.sh.
+  # Servers. run.sh creates the keys.
   git:
     <<: *node
     hostname: git
@@ -89,7 +89,7 @@ services:
     hostname: nas
     volumes: ["nas:/var/lib/sitka"]
     environment: {SITKA_SERVER: "http://sitka.localhost:8420", SITKA_KEY: "${NAS_KEY:-}"}
-  # Комп'ютер колеги.
+  # A colleague's computer.
   bob:
     <<: *node
     hostname: bob-laptop

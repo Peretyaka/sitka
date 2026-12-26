@@ -1,4 +1,4 @@
-# Робочий стіл Linux: systemd, звичайний користувач і драйвер для керування вікном.
+# A Linux desktop: systemd, an ordinary user and a driver that controls the window.
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus-user-session libpam-systemd systemd-resolved libnss-resolve \
     iproute2 iputils-ping curl nodejs xvfb openbox imagemagick webkit2gtk-driver libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgtk-3-0 \

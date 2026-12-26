@@ -29,7 +29,7 @@ export type Node = Message<"sitka.v1.Node"> & {
   name: string;
 
   /**
-   * Порожньо для вузлів, доданих ключем реєстрації.
+   * Empty for nodes added with an enrollment key.
    *
    * @generated from field: string user_email = 3;
    */
@@ -46,35 +46,35 @@ export type Node = Message<"sitka.v1.Node"> & {
   ip: string;
 
   /**
-   * Чи підключений вузол до coordinator. Заповнює coordinator.
+   * Whether the node is connected to the coordinator. Filled in by the coordinator.
    *
    * @generated from field: bool online = 6;
    */
   online: boolean;
 
   /**
-   * Підмережі, доступні через цей вузол.
+   * Subnets reachable through this node.
    *
    * @generated from field: repeated string routes = 7;
    */
   routes: string[];
 
   /**
-   * Звичайний WireGuard-пристрій (роутер): доступний лише через вузол-шлюз.
+   * A plain WireGuard device (a router): reachable only through a gateway node.
    *
    * @generated from field: string gateway_node_id = 8;
    */
   gatewayNodeId: string;
 
   /**
-   * UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
+   * The UDP port where this node accepts such devices. 0: not a gateway.
    *
    * @generated from field: uint32 gateway_port = 9;
    */
   gatewayPort: number;
 
   /**
-   * Адмін дозволив вихід в інтернет через цей вузол.
+   * An admin has allowed internet access through this node.
    *
    * @generated from field: bool exit = 10;
    */
@@ -103,7 +103,7 @@ export type DnsRecord = Message<"sitka.v1.DnsRecord"> & {
   ip: string;
 
   /**
-   * Вузол, якому належить ім'я. Порожньо для записів, доданих адміном.
+   * The node that owns the name. Empty for records added by an admin.
    *
    * @generated from field: string node_id = 3;
    */
@@ -142,14 +142,14 @@ export type NetworkSnapshot = Message<"sitka.v1.NetworkSnapshot"> & {
   nodes: Node[];
 
   /**
-   * Люди бачать лише сервери й роутери. Застосовує coordinator.
+   * People see only servers and routers. Applied by the coordinator.
    *
    * @generated from field: bool isolated = 5;
    */
   isolated: boolean;
 
   /**
-   * Мітки для імен: git.<мережа>, git.<мережа>.<організація>.sitka.
+   * Labels for names: git.<network>, git.<network>.<organization>.sitka.
    *
    * @generated from field: string dns_name = 6;
    */
@@ -196,8 +196,8 @@ export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
   messageDesc(file_sitka_v1_coordinator, 3);
 
 /**
- * Непрозорі для сервера дані встановлення прямого з'єднання. Від клієнта
- * node_id означає отримувача, до клієнта - відправника.
+ * Data for setting up a direct connection, opaque to the server. From a client
+ * node_id is the recipient, to a client it is the sender.
  *
  * @generated from message sitka.v1.Signal
  */
@@ -269,13 +269,13 @@ export const ConnectRequestSchema: GenMessage<ConnectRequest> = /*@__PURE__*/
   messageDesc(file_sitka_v1_coordinator, 6);
 
 /**
- * STUN і TURN (UDP та TCP) за однією адресою.
+ * STUN and TURN (UDP and TCP) at one address.
  *
  * @generated from message sitka.v1.Relay
  */
 export type Relay = Message<"sitka.v1.Relay"> & {
   /**
-   * Порожньо: той самий хост, що й сервер.
+   * Empty: the same host as the server.
    *
    * @generated from field: string host = 1;
    */
@@ -440,7 +440,7 @@ export const WatchChangesRequestSchema: GenMessage<WatchChangesRequest> = /*@__P
  */
 export type WatchChangesResponse = Message<"sitka.v1.WatchChangesResponse"> & {
   /**
-   * Частину змін могло бути пропущено: треба перечитати все.
+   * Some changes may have been missed: read everything again.
    *
    * @generated from field: bool all = 1;
    */
@@ -465,15 +465,15 @@ export const WatchChangesResponseSchema: GenMessage<WatchChangesResponse> = /*@_
   messageDesc(file_sitka_v1_coordinator, 14);
 
 /**
- * Клієнт <-> coordinator.
+ * Client <-> coordinator.
  *
  * @generated from service sitka.v1.CoordinatorService
  */
 export const CoordinatorService: GenService<{
   /**
-   * Один потік на вузол (пристрій у мережі). Перше повідомлення клієнта: Hello.
-   * Коди UNAUTHENTICATED і PERMISSION_DENIED означають, що доступу більше немає
-   * і клієнт має вимкнути тунель; за інших помилок тунель працює далі.
+   * One stream per node (a device in a network). The client's first message is Hello.
+   * UNAUTHENTICATED and PERMISSION_DENIED mean that access is gone and the client
+   * must take the tunnel down; after other errors the tunnel keeps working.
    *
    * @generated from rpc sitka.v1.CoordinatorService.Connect
    */
@@ -486,13 +486,13 @@ export const CoordinatorService: GenService<{
   serviceDesc(file_sitka_v1_coordinator, 0);
 
 /**
- * coordinator <-> api (внутрішній контур). Рішення про доступ приймає лише api.
+ * coordinator <-> api (internal). Only the api decides about access.
  *
  * @generated from service sitka.v1.AccessService
  */
 export const AccessService: GenService<{
   /**
-   * Перевіряє, що сесія дійсна і вузол належить її користувачу та має доступ.
+   * Checks that the session is valid and that the node belongs to its user and has access.
    *
    * @generated from rpc sitka.v1.AccessService.Authenticate
    */
@@ -502,7 +502,7 @@ export const AccessService: GenService<{
     output: typeof AuthenticateResponseSchema;
   },
   /**
-   * NOT_FOUND, якщо мережі немає.
+   * NOT_FOUND if there is no such network.
    *
    * @generated from rpc sitka.v1.AccessService.GetNetworkSnapshot
    */
@@ -512,7 +512,7 @@ export const AccessService: GenService<{
     output: typeof GetNetworkSnapshotResponseSchema;
   },
   /**
-   * Порожні повідомлення надходять регулярно й означають, що потік живий.
+   * Empty messages arrive regularly and mean that the stream is alive.
    *
    * @generated from rpc sitka.v1.AccessService.WatchChanges
    */

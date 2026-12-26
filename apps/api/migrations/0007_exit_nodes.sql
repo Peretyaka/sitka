@@ -1,4 +1,4 @@
--- Через такий вузол люди можуть виходити в інтернет, якщо його власник теж дозволив.
+-- People may reach the internet through such a node if its owner has allowed it too.
 ALTER TABLE nodes
     ADD exit boolean NOT NULL DEFAULT false,
     ADD CHECK (gateway_id IS NULL OR NOT exit);

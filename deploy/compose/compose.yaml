@@ -10,7 +10,7 @@ x-api: &api
     migrate: {condition: service_completed_successfully}
 
 services:
-  # Вбудована БД. Для власної приберіть профіль bundled-db у .env.
+  # The bundled database. To use your own, remove the bundled-db profile in .env.
   db:
     profiles: [bundled-db]
     image: postgres:18-alpine
@@ -47,7 +47,7 @@ services:
       WEB_ROOT: web/auth
       PROXIES: 1
 
-  # Внутрішній API для coordinator. Назовні не публікується.
+  # The internal API for the coordinator. Not published.
   api-internal:
     <<: *api
     command: [node, dist/src/main-internal.js]
@@ -80,7 +80,7 @@ services:
       - "${HTTP_BIND:-127.0.0.1:8420}:80"
       - "${HTTPS_BIND:-127.0.0.1:8443}:443"
 
-  # Адмінський контур. Не публікуйте цей порт в інтернет.
+  # The admin side. Do not publish this port on the internet.
   api-admin:
     <<: *api
     command: [node, dist/src/main-admin.js]
@@ -92,7 +92,7 @@ services:
       WEB_ROOT: web/admin
     ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
 
-  # Адмінка в службовій мережі: http://<адреса вузла sitka-admin>. Див. README.
+  # The admin panel in a management network: http://<address of the sitka-admin node>. See README.
   admin-vpn:
     profiles: [admin-vpn]
     image: ${SITKA_NODE_IMAGE:-sitka-node:dev}
@@ -111,7 +111,7 @@ services:
     devices: [/dev/net/tun]
     volumes: ["admin-vpn:/var/lib/sitka"]
 
-  # Шлюз для роутерів та інших пристроїв зі звичайним WireGuard. Див. README.
+  # A gateway for routers and other devices with plain WireGuard. See README.
   gateway:
     profiles: [gateway]
     image: ${SITKA_NODE_IMAGE:-sitka-node:dev}

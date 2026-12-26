@@ -57,11 +57,11 @@ fi
 retry test -S $STATE/run/sitkad.sock
 cat <<END
 
-Адмінка:      $ADMIN
-              admin@example.com / $PASS, код: make demo-code
-Застосунок:   make demo-app
-              сервер http://sitka.localhost:8420
-              olena@acme.example / $PASS   мережі office і production
-              olena@home.example / $PASS   мережа lab, адреси ті самі, що в office
-Зупинити:     make demo-stop (дані лишаться)
+Admin panel:  $ADMIN
+              admin@example.com / $PASS, code: make demo-code
+App:          make demo-app
+              server http://sitka.localhost:8420
+              olena@acme.example / $PASS   networks office and production
+              olena@home.example / $PASS   network lab, the same addresses as office
+Stop:         make demo-stop (the data stays)
 END

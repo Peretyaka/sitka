@@ -1,6 +1,6 @@
--- Ключ є обліковими даними сервера на весь час його роботи: відкликати ключ
--- означає видалити його разом із вузлами. expires_at і used_at обмежують лише
--- реєстрацію нових пристроїв.
+-- A key is a server's credential for as long as it runs: revoking the key
+-- means deleting it together with its nodes. expires_at and used_at limit only
+-- the enrollment of new devices.
 ALTER TABLE enrollment_keys
     ADD created_at timestamptz NOT NULL DEFAULT now(),
     ADD used_at timestamptz,

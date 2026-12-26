@@ -1,4 +1,4 @@
-# Інструменти розробки: БД для тестів (у пам'яті) та контейнер з Go.
+# Development tools: a database for tests (in memory) and a container with Go.
 name: sitka-dev
 services:
   testdb:

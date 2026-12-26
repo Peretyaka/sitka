@@ -1,4 +1,4 @@
--- Імена, які додав адмін. Імена пристроїв обчислює api (src/dns.ts).
+-- Names added by an admin. Names of devices are computed by the api (src/dns.ts).
 CREATE TABLE network_records (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     network_id uuid NOT NULL REFERENCES networks ON DELETE CASCADE,

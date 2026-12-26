@@ -1,63 +1,63 @@
-# Публічна адреса, на яку ходять клієнти. Обов'язкова.
+# The public address that clients use. Required.
 publicUrl: "" # https://vpn.example.com
-# Адреси, за якими адмінку відкривають у браузері, через кому (для входу через SSO).
+# Addresses where the admin panel is opened in a browser, separated by commas (for SSO).
 adminUrl: http://localhost:8421
 
 image:
-  # Обов'язковий: реєстр, куди ви залили образи sitka-api, sitka-coordinator і sitka-node.
+  # Required: the registry with the images sitka-api, sitka-coordinator and sitka-node.
   registry: ""
-  tag: "" # за замовчуванням appVersion чарту
+  tag: "" # defaults to the appVersion of the chart
   pullPolicy: IfNotPresent
   pullSecrets: [] # [{name: regcred}]
 
 secrets:
-  # Порожньо: чарт сам створить випадкові паролі й збереже їх після видалення релізу.
-  # Для GitOps (Argo CD, helm template) вкажіть свій Secret, інакше паролі щоразу нові.
-  # Ключі: internal-secret, secrets-key, db-password, public-db-password, admin-db-password.
-  # secrets-key шифрує секрети в БД: зберігайте його копію окремо від копій БД.
-  # Паролі – лише із символів, безпечних в URL: openssl rand -hex 24
+  # Empty: the chart creates random passwords and keeps them after the release is uninstalled.
+  # With GitOps (Argo CD, helm template) name your own Secret, or the passwords change every time.
+  # Keys: internal-secret, secrets-key, db-password, public-db-password, admin-db-password.
+  # secrets-key encrypts secrets in the database: keep a copy apart from database backups.
+  # Passwords may only have characters that are safe in a URL: openssl rand -hex 24
   existingSecret: ""
 
 database:
-  # true – підняти PostgreSQL разом із Sitka, false – взяти свою (external).
+  # true: run PostgreSQL together with Sitka, false: use your own (external).
   bundled: true
   image: postgres:18-alpine
   storage: 5Gi
   storageClass: ""
   resources: {}
-  # Своя БД. Паролі беруться з Secret: db-password належить owner.
+  # Your own database. The passwords come from the Secret: db-password belongs to the owner.
   external:
     host: ""
     port: 5432
     name: sitka
     owner: sitka
     sslmode: verify-full
-    # Secret із ca.crt, якщо сертифікат БД підписано власним центром.
+    # A Secret with ca.crt, if a private authority signed the certificate of the database.
     caSecret: ""
-  # false, якщо ролі sitka_public і sitka_admin створені вручну.
+  # false if the roles sitka_public and sitka_admin were created by hand.
   manageRoles: true
 
 api:
   public: {replicas: 1, resources: {}}
   internal: {replicas: 1, resources: {}}
   admin: {replicas: 1, resources: {}}
-  # Скільки проксі перед api-public додають X-Forwarded-For (Ingress – один).
+  # How many proxies in front of api-public add X-Forwarded-For (an Ingress is one).
   proxies: 1
 
 coordinator:
   resources: {}
-  # Як Ingress має звертатися до координатора: Traefik читає цю анотацію, іншим вона не заважає.
+  # How the Ingress talks to the coordinator: Traefik reads this annotation, others ignore it.
   serviceAnnotations:
     traefik.ingress.kubernetes.io/service.serversscheme: h2c
   nodeSelector: {}
 
-# Публічний вхід: Ingress або Gateway API. Контролер має передавати HTTP/2 до
-# координатора, інакше пристрої не з'єднаються (помилка 505).
+# The public entrance: Ingress or Gateway API. The controller must pass HTTP/2 to the
+# coordinator, or devices will not connect (error 505).
 ingress:
   enabled: false
   className: ""
   annotations: {}
-  # Лише для шляху координатора. Для ingress-nginx:
+  # Only for the path of the coordinator. For ingress-nginx:
   # nginx.ingress.kubernetes.io/backend-protocol: GRPC
   coordinatorAnnotations: {}
   tlsSecret: ""
@@ -65,35 +65,35 @@ gateway:
   enabled: false
   parentRefs: [] # [{name: public, namespace: gateways}]
 
-# STUN і relay, 3478 udp+tcp. Мають бачити справжні адреси клієнтів, інакше прямі
-# з'єднання не складуться і весь трафік піде через relay.
+# STUN and relay, 3478 udp+tcp. They must see the real addresses of clients, or direct
+# connections will fail and all traffic will go through the relay.
 relay:
-  # Адреса relay для клієнтів. Порожньо – та сама, що в publicUrl.
+  # The address of the relay for clients. Empty: the one in publicUrl.
   host: ""
   port: 3478
-  # true – слухати порт просто на вузлі кластера, без сервісу. Тоді закріпіть
-  # координатор за вузлом через coordinator.nodeSelector.
+  # true: listen right on the cluster node, without a Service. Then pin the
+  # coordinator to a node with coordinator.nodeSelector.
   hostPort: false
   service:
     type: LoadBalancer
     annotations: {}
     loadBalancerIP: ""
 
-# Пристрої Sitka всередині кластера. Потребують /dev/net/tun і NET_ADMIN.
-# key – ключ із розділу Server keys адмінки, або keySecret: {name, key}.
+# Sitka devices inside the cluster. They need /dev/net/tun and NET_ADMIN.
+# key: a key from Server keys in the admin panel, or keySecret: {name, key}.
 nodes: {}
-#  admin:                        # адмінка у вашій службовій мережі
+#  admin:                        # the admin panel in your management network
 #    key: ske_...
 #    forwardAdmin: true
-#  gateway:                      # для роутерів зі звичайним WireGuard
+#  gateway:                      # for routers with plain WireGuard
 #    keySecret: {name: sitka-gateway, key: key}
 #    service: {type: LoadBalancer, port: 51820, annotations: {}}
-#  cluster:                      # доступ до сервісів кластера
+#  cluster:                      # access to services of the cluster
 #    key: ske_...
 #    share: [10.43.0.0/16]
 #    forward: ["5432=db.prod.svc:5432"]
 
-# Закрити БД, внутрішній та адмінський API від решти кластера.
+# Close the database, the internal and the admin API to the rest of the cluster.
 networkPolicy:
   enabled: true
 

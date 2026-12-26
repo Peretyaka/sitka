@@ -1,4 +1,4 @@
-# Чарт у справжньому Kubernetes (k3s), клієнти за NAT, як у ../e2e.
+# The chart in a real Kubernetes (k3s), clients behind NAT as in ../e2e.
 name: sitka-helm
 x-e2e: &e2e {file: ../e2e/compose.yaml}
 services:
@@ -10,7 +10,7 @@ services:
     volumes: [/var/lib/rancher/k3s]
     ports: ["127.0.0.1:16443:6443"]
     networks: {wan: {ipv4_address: 172.31.250.10}}
-  # Чужа БД із сертифікатом від власного центру.
+  # An external database with a certificate from a private authority.
   db:
     image: postgres:18-alpine
     environment: {POSTGRES_USER: owner, POSTGRES_PASSWORD: external, POSTGRES_DB: vpn}
@@ -24,12 +24,12 @@ services:
     networks: {wan: {ipv4_address: 172.31.250.20}}
   router-a: {extends: {<<: *e2e, service: router-a}}
   router-b: {extends: {<<: *e2e, service: router-b}}
-  # Відкрито лише веб: relay має працювати через Ingress.
+  # Only the web is open: the relay must work through the Ingress.
   router-c: {extends: {<<: *e2e, service: router-c}, environment: {ONLY_WEB: "1"}}
   alice: {extends: {<<: *e2e, service: alice}}
   bob: {extends: {<<: *e2e, service: bob}}
   carol: {extends: {<<: *e2e, service: carol}}
-# З br_netfilter (його вмикає Kubernetes) Docker інакше відкидає пакети між цими мережами.
+# With br_netfilter (Kubernetes turns it on) Docker otherwise drops packets between these networks.
 x-net: &net {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected}}
 networks:
   wan: {<<: *net, ipam: {config: [{subnet: 172.31.250.0/24, ip_range: 172.31.250.128/25}]}}

@@ -2,16 +2,16 @@ CREATE TABLE users (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     email             text NOT NULL UNIQUE CHECK (email = lower(email)),
     name              text NOT NULL DEFAULT '',
-    password_hash     text,                   -- NULL: вхід лише через SSO
+    password_hash     text,                   -- NULL: sign-in only through SSO
     is_platform_admin boolean NOT NULL DEFAULT false,
     disabled_at       timestamptz,
     created_at        timestamptz NOT NULL DEFAULT now()
 );
 
--- Сесії клієнтів і адмінки в різних таблицях: публічний процес не має прав
--- на admin_sessions, тож не може видати собі адмінську сесію.
+-- Sessions of clients and of the admin panel are in different tables: the public process has no
+-- rights on admin_sessions, so it cannot give itself an admin session.
 CREATE TABLE sessions (
-    token_hash bytea PRIMARY KEY,             -- sha256 токена, сам токен не зберігаємо
+    token_hash bytea PRIMARY KEY,             -- sha256 of the token, the token itself is not stored
     user_id    uuid NOT NULL REFERENCES users ON DELETE CASCADE,
     expires_at timestamptz NOT NULL
 );
@@ -30,8 +30,8 @@ CREATE TABLE organization_members (
     PRIMARY KEY (organization_id, user_id)
 );
 
--- Складені ключі нижче не дають зв'язати об'єкти різних організацій, а вихід
--- з організації каскадно забирає групи, доступи та вузли користувача.
+-- The composite keys below keep objects of different organizations apart, and leaving an
+-- organization removes the user's groups, access and nodes by cascade.
 CREATE TABLE groups (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id uuid NOT NULL REFERENCES organizations ON DELETE CASCADE,
@@ -76,7 +76,7 @@ CREATE TABLE network_groups (
     FOREIGN KEY (organization_id, group_id) REFERENCES groups (organization_id, id) ON DELETE CASCADE
 );
 
--- Ключі реєстрації для серверів і CI, не прив'язаних до людини.
+-- Enrollment keys for servers and CI, not tied to a person.
 CREATE TABLE enrollment_keys (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id uuid NOT NULL,
@@ -89,7 +89,7 @@ CREATE TABLE enrollment_keys (
     FOREIGN KEY (organization_id, network_id) REFERENCES networks (organization_id, id) ON DELETE CASCADE
 );
 
--- Вузол: пристрій в одній мережі, з окремим ключем WireGuard.
+-- A node: a device in one network, with its own WireGuard key.
 CREATE TABLE nodes (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id   uuid NOT NULL,
@@ -110,14 +110,14 @@ CREATE TABLE nodes (
 CREATE TABLE audit_log (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at              timestamptz NOT NULL DEFAULT now(),
-    organization_id uuid,                     -- без FK: запис переживає видалення
+    organization_id uuid,                     -- no foreign key: the entry outlives what it describes
     actor_id        uuid NOT NULL,
     action          text NOT NULL,
     details         jsonb NOT NULL
 );
 CREATE INDEX ON audit_log (organization_id, id);
 
--- Єдине джерело правди про доступ людей до мереж.
+-- The only source of truth about people's access to networks.
 CREATE VIEW network_access AS
 SELECT a.network_id, a.user_id
 FROM (
@@ -128,7 +128,7 @@ FROM (
 ) a
 JOIN users u ON u.id = a.user_id AND u.disabled_at IS NULL;
 
--- Вузли, які зараз мають бути видимі в мережі.
+-- Nodes that must be visible in a network now.
 CREATE VIEW active_nodes AS
 SELECT n.id, n.network_id, n.name, u.email AS user_email, n.public_key, n.ip
 FROM nodes n

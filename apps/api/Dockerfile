@@ -1,4 +1,4 @@
-# Збирати з кореня репозиторію: docker build -f apps/api/Dockerfile .
+# Build from the root of the repository: docker build -f apps/api/Dockerfile .
 FROM node:22-bookworm-slim AS build
 RUN npm install -g pnpm@10.32.1
 WORKDIR /src

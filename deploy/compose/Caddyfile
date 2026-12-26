@@ -4,14 +4,14 @@
 	}
 }
 
-# Єдина публічна адреса: адмінський та внутрішній API сюди не потрапляють.
+# The only public address: the admin and internal APIs are not reachable here.
 {$SITKA_ADDRESS} {
 	handle /sitka.v1.CoordinatorService/* {
 		reverse_proxy h2c://coordinator:8080 {
 			flush_interval -1
 		}
 	}
-	# Relay для мереж, де відкрито лише веб.
+	# The relay for networks where only the web is open.
 	handle /relay {
 		reverse_proxy coordinator:8080
 	}

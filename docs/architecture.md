@@ -1,204 +1,215 @@
-# Архітектура Sitka
+# The architecture of Sitka
 
-Sitka – self-hosted надбудова над WireGuard. Головна відмінність від Tailscale: клієнт
-тримає кілька акаунтів і кілька мереж **одночасно**, зокрема з різних серверів.
+Sitka is a self-hosted layer over WireGuard. The main difference from Tailscale: a client keeps several
+accounts and several networks **at the same time**, also from different servers.
 
-## Компоненти
+## Components
 
-| Компонент | Технологія | Відповідальність | Стан |
+| Component | Technology | Responsibility | State |
 |---|---|---|---|
-| `apps/api`, процес `api-public` | Nest | Вхід, реєстрація пристроїв, видача IP | є |
-| `apps/api`, процес `api-internal` | Nest | Знімки мереж і зміни для `coordinator` | є |
-| `apps/api`, процес `api-admin` | Nest | Організації, учасники, групи, мережі, аудит | є |
-| `core/cmd/sitkad` | Go | Демон: акаунти, ключі, тунелі | є, Linux |
-| `core/cmd/sitka` | Go | CLI, керує демоном через Unix-сокет | є |
-| `proto/` | Protobuf | Контракт клієнт ↔ coordinator ↔ api | є |
-| `coordinator` | Go | Живі з'єднання, розсилка знімків, STUN/relay | є, одна репліка |
-| `apps/web-auth`, `apps/web-admin` | Next, статика | Сторінка входу; адмінка. Роздають `api-public` і `api-admin` | є |
-| `desktop` | Tauri, React | Вікно й трей над локальним API демона | є для Linux |
-| `mobile` | React Native | Інтерфейс над спільним Go-ядром | заплановано |
+| `apps/api`, process `api-public` | Nest | Sign-in, registration of devices, IP addresses | done |
+| `apps/api`, process `api-internal` | Nest | Snapshots of networks and changes for `coordinator` | done |
+| `apps/api`, process `api-admin` | Nest | Organizations, members, groups, networks, audit | done |
+| `core/cmd/sitkad` | Go | Daemon: accounts, keys, tunnels | done, Linux |
+| `core/cmd/sitka` | Go | CLI, controls the daemon through a Unix socket | done |
+| `proto/` | Protobuf | The contract client ↔ coordinator ↔ api | done |
+| `coordinator` | Go | Live connections, sending snapshots, STUN and relay | done, one replica |
+| `apps/web-auth`, `apps/web-admin` | Next, static | Sign-in page; admin panel. Served by `api-public` and `api-admin` | done |
+| `desktop` | Tauri, React | Window and tray over the local API of the daemon | done for Linux |
+| `mobile` | React Native | Interface over the shared Go core | planned |
 
-Рішення про доступ приймає лише `api`. `coordinator` отримує готові знімки мереж і
-бізнес-правил не містить.
+Only `api` decides about access. `coordinator` receives ready snapshots of networks and contains no business
+rules.
 
-## Контури
+## Contours
 
-| Контур | Склад | Доступ |
+| Contour | Contents | Access |
 |---|---|---|
-| Публічний | `api-public`, `coordinator`, STUN/relay, `web-auth` | Інтернет |
-| Адмінський | `api-admin`, `web-admin` | localhost або VPN |
-| Внутрішній | api ↔ coordinator, PostgreSQL, метрики | Лише внутрішня мережа |
+| Public | `api-public`, `coordinator`, STUN and relay, `web-auth` | Internet |
+| Admin | `api-admin`, `web-admin` | localhost or VPN |
+| Internal | api ↔ coordinator, PostgreSQL | Only the internal network |
 
-- Адмінські маршрути в `api-public` не зареєстровані взагалі.
-- Процеси мають різні ролі PostgreSQL (`migrations/grants.sql`). `sitka_public` не може
-  змінювати права доступу чи створювати адмінські сесії. Хеші паролів вона читає, бо
-  перевіряє вхід, і може їх замінити, бо люди змінюють пароль самі. Від входу в чужу адмінку
-  захищає другий фактор.
-- Контейнер `admin-vpn` – звичайний вузол службової мережі. Він приймає з'єднання лише на своїй
-  VPN-адресі й передає їх до `api-admin`. Порт на localhost (SSH-тунель, `kubectl port-forward`)
-  лишається аварійним входом, тож помилка в налаштуваннях мережі не закриє адмінку назавжди.
-- Для входу через VPN усі адміни мають одну адресу, тому ліміт спроб на адресу в них спільний.
+- Admin routes are not registered in `api-public` at all.
+- The processes have different PostgreSQL roles (`migrations/grants.sql`). `sitka_public` cannot change access
+  or create admin sessions. It reads password hashes, because it checks sign-ins, and can replace them, because
+  people change their own passwords. The second factor protects the admin panel of others from that.
+- The container `admin-vpn` is an ordinary node of a management network. It accepts connections only at its
+  VPN address and passes them to `api-admin`. The port on localhost (an SSH tunnel, `kubectl port-forward`)
+  stays as an emergency entrance, so a mistake in network settings cannot close the panel for good.
+- Over the VPN all administrators have one address, so they share the limit of attempts per address.
 
-## Вхід
+## Sign-in
 
-- **Клієнт** показує посилання й код. Людина відкриває посилання в будь-якому браузері,
-  звіряє код і підтверджує вхід паролем або через SSO, а клієнт забирає сесію. Для скриптів
-  лишається вхід паролем через API.
-- **SSO**: будь-який провайдер OpenID Connect (Authentik, Keycloak, Google, GitLab, Entra ID) і GitHub.
-  Перший вхід знаходить користувача за підтвердженою поштою, далі – за ідентифікатором у
-  провайдера. Authentik та Entra ID не позначають пошту підтвердженою, тож для них треба
-  ввімкнути довіру до адрес. Акаунти автоматично не створюються: спершу людину додає адмін.
-- Провайдерів додає лише адмін платформи, бо провайдер може підтвердити будь-яку пошту.
-- Секрети провайдерів і TOTP у БД зашифровано (AES-256-GCM) ключем `SECRETS_KEY`, якого в БД немає.
-  Копія БД без нього їх не розкриває. Якщо ключ втрачено, секрети провайдерів вводять заново, а
-  адмінам роблять `reset-mfa`.
-- **Сторінка акаунта** `/account/`: людина бачить свої пристрої, виходить на будь-якому з них і змінює
-  пароль. Сесія сторінки діє годину й не дає доступу до мереж. Новий пароль закриває всі сесії,
-  зокрема адмінські; серверів із ключами це не стосується.
-- **Адмінка** завжди вимагає другий фактор (TOTP). Секрети TOTP публічному процесу
-  недоступні. Сесія – у cookie, яку не читають скрипти, на 12 годин.
-- Невдалі спроби за 15 хвилин: 20 на пошту, 30 на адресу (IPv6 – на /64), 10 на код TOTP.
-  Наслідок: сторонній може тимчасово заблокувати комусь вхід паролем, але не через SSO.
-- Прибраний адміном пристрій не повернеться зі старим ключем. Власник може додати його
-  знову, вийшовши й увійшовши; щоб цього не сталося, заберіть доступ.
+- **The client** shows a link and a code. A person opens the link in any browser, compares the code and
+  confirms with a password or through SSO, and the client picks up the session. Scripts can still sign in with a
+  password through the API.
+- **SSO**: any OpenID Connect provider (Authentik, Keycloak, Google, GitLab, Entra ID) and GitHub. The first
+  sign-in finds the user by a confirmed email, later ones by the identifier at the provider. Authentik and
+  Entra ID do not mark emails as confirmed, so trust in their addresses has to be turned on. Accounts are not
+  created automatically: an administrator adds the person first.
+- Only a platform administrator adds providers, because a provider can vouch for any email.
+- Secrets of providers and TOTP secrets are encrypted in the database (AES-256-GCM) with `SECRETS_KEY`, which is
+  not in the database. A copy of the database alone does not reveal them. If the key is lost, the secrets of
+  providers are entered again and administrators go through `reset-mfa`.
+- **The account page** `/account/`: people see their devices, sign out on any of them and change their password.
+  The session of the page lasts an hour and gives no access to networks. A new password closes all sessions,
+  admin ones included; servers with keys are not affected.
+- **The admin panel** always requires a second factor (TOTP). The public process cannot read TOTP secrets.
+  The session is in a cookie that scripts cannot read, for 12 hours.
+- Failed attempts in 15 minutes: 20 per email, 30 per address (per /64 for IPv6), 10 per TOTP code. As a
+  consequence, an outsider can block password sign-in for somebody for a while, but not SSO.
+- A device removed by an administrator does not come back with its old key. The owner can add it again by
+  signing out and in; to prevent that, take away the access.
 
-## Модель даних
+## Data model
 
-- Користувач глобальний, роль (`owner`, `admin`, `member`) має в кожній організації окремо.
-- Доступ до мережі – напряму або через групу. Джерело правди – view `network_access`.
-  Адміни не отримують доступу до мереж автоматично.
-- Складені зовнішні ключі з `organization_id` не дають зв'язати об'єкти різних організацій.
-- Вузол – пристрій в одній мережі, з окремим ключем WireGuard. Належить користувачу або
-  ключу реєстрації (сервери, CI). Ключ дає доступ до однієї мережі й діє, доки його не видалять;
-  строк і одноразовість обмежують лише реєстрацію нових вузлів.
+- A user is global and has a role (`owner`, `admin`, `member`) in each organization separately.
+- Access to a network is direct or through a group. The source of truth is the view `network_access`.
+  Administrators do not get access to networks automatically.
+- Composite foreign keys with `organization_id` keep objects of different organizations apart.
+- A node is a device in one network, with its own WireGuard key. It belongs to a user or to an enrollment key
+  (servers, CI). A key gives access to one network and works until it is deleted; its expiry and single use
+  limit only the registration of new nodes.
 
-## Клієнт
+## Client
 
-iOS та Android дозволяють один активний VPN, тому клієнт має один TUN-інтерфейс, а за ним
-окремий пристрій `wireguard-go` на кожну мережу. Пакети розподіляються за адресою
-призначення. Якщо діапазони мереж збігаються, клієнт підміняє адреси однієї з них
-локальним діапазоном (NAT 1:1) зі `198.19.0.0/17`, а більшу за /17 – з `10.112.0.0/12`. Ці
-діапазони не перетинаються зі стандартними в Tailscale, NetBird і WARP (`100.64.0.0/10`), Clash і
-sing-box (початок `198.18.0.0/15`), OrbStack (кінець `198.19.0.0/16`), Docker і Kubernetes. Якщо на
-пристрої працює Tailscale або подібне, `100.64.0.0/10` вважається зайнятим цілком. Так само, якщо мережа збігається з
-локальною мережею пристрою. Вибраний діапазон зберігається між перезапусками.
+iOS and Android allow one active VPN, so the client has one TUN interface and behind it a separate
+`wireguard-go` device for each network. Packets are distributed by destination address. If the ranges of networks
+overlap, the client replaces the addresses of one of them with a local range (1:1 NAT) from `198.19.0.0/17`,
+or from `10.112.0.0/12` if the network is larger than /17. These ranges do not overlap with the defaults of
+Tailscale, NetBird and WARP (`100.64.0.0/10`), Clash and sing-box (the start of `198.18.0.0/15`), OrbStack (the end
+of `198.19.0.0/16`), Docker and Kubernetes. If Tailscale or something similar runs on the device, all of
+`100.64.0.0/10` counts as taken. The same happens if a network overlaps with the local network of the device.
+The chosen range is kept between restarts.
 
-Мережі ізольовані: пакет із мережі приймається, лише якщо він адресований цьому вузлу саме
-в ній, а назовні йде лише з адреси цієї мережі.
+Networks are isolated: a packet from a network is accepted only if it is addressed to this node in that very
+network, and leaves only from the address of that network.
 
-У VPN іде лише трафік до діапазонів підключених мереж, решта – напряму: клієнт додає в систему
-по маршруту на мережу й підмережу. Діапазон задає адмін, клієнт отримує його із сервера. Так само
-працюють маршрути до підмереж.
+Only traffic to the ranges of connected networks goes into the VPN, everything else goes directly: the client
+adds a system route for each network and subnet. An administrator sets the range, and the client gets it from the
+server.
 
-Якщо сервер недоступний, тунелі працюють на останній відомій конфігурації. Якщо сервер
-відповів, що доступу немає, тунель вимикається.
+If the server is unreachable, tunnels keep working with the last known configuration. If the server answers
+that access is gone, the tunnel is taken down.
 
-Обмеження: лише IPv4 всередині мереж; конфлікт адрес перевіряється під час підключення,
-а не при зміні локальної мережі.
+Limits: only IPv4 inside networks; address conflicts are checked on connecting, not when the local network
+changes.
 
-## З'єднання
+## Connections
 
-1. Клієнт реєструє вузол через `api-public` і відкриває потік до `coordinator`, по одному на
-   мережу. `coordinator` перевіряє доступ через `api-internal` і надсилає знімок мережі.
-2. Тригери PostgreSQL повідомляють про зміни доступу, `coordinator` одразу розсилає нові
-   знімки. Вузол, що втратив доступ, відключається, а решта прибирає його з конфігурації.
-3. Пара вузлів будує шлях через ICE (Pion). Пропозицію робить вузол із меншим ключем,
-   повідомлення йдуть через `coordinator`. Пакети WireGuard передаються вибраним шляхом.
-4. Якщо прямий шлях неможливий, трафік іде через TURN у `coordinator` по UDP або TCP. Relay
-   бачить лише зашифровані пакети й з'єднує тільки клієнтів Sitka між собою: relay-адреси
-   відкриваються на loopback, тому інші сервіси через нього недосяжні.
+1. The client registers a node through `api-public` and opens a stream to `coordinator`, one per network.
+   `coordinator` checks access through `api-internal` and sends a snapshot of the network.
+2. PostgreSQL triggers report changes of access, and `coordinator` sends new snapshots at once. A node that has
+   lost access is disconnected, and the others remove it from their configuration.
+3. A pair of nodes builds a path with ICE (Pion). The node with the smaller key makes the offer, and messages go
+   through `coordinator`. WireGuard packets use the chosen path.
+4. If a direct path is impossible, traffic goes through TURN in `coordinator` over UDP or TCP. The relay sees only
+   encrypted packets and connects only Sitka clients with each other: relay addresses are opened on loopback,
+   so no other service can be reached through it.
+5. If the port of the relay is closed, the same TURN goes over a WebSocket at the ordinary web address of the
+   server (`/relay`, 443 with TLS). The client tries it 0.7 s after port 3478.
+6. While the relay is in use, nodes look for a direct path after 30 s, 1 and 2 minutes and then every 5 minutes.
+   The new connection is built next to the old one, so the switch does not interrupt traffic.
 
-5. Якщо порт relay закрито, той самий TURN іде через WebSocket на звичайній вебадресі сервера
-   (`/relay`, 443 з TLS). Клієнт пробує її через 0,7 с після порту 3478.
-6. Поки працює relay, вузли шукають прямий шлях через 30 с, 1, 2 і далі кожні 5 хвилин. Нове
-   з'єднання складається поруч зі старим, тому перехід не перериває трафік.
+Limits: every pair of nodes opens its own sockets; nodes do not move by themselves from a direct path to a better
+direct one, for example when two devices end up in the same local network.
 
-Обмеження: на кожну пару вузлів відкриваються окремі сокети; з прямого шляху на кращий прямий
-(наприклад, коли пристрої опинилися в одній локальній мережі) вузли самі не переходять.
+## Database
 
-## База даних
-
-PostgreSQL без розширень, вбудована або власна. Міграції виконує окремий крок із правами
-власника. Якщо він не може створювати ролі, створіть їх вручну й задайте
-`MANAGE_DB_ROLES=false`:
+PostgreSQL without extensions, bundled or your own. A separate step applies migrations with the rights of the
+owner. If the owner may not create roles, create them by hand and set `MANAGE_DB_ROLES=false`:
 
 ```sql
 CREATE ROLE sitka_public LOGIN PASSWORD '...';
 CREATE ROLE sitka_admin LOGIN PASSWORD '...';
 ```
 
-## Застосунок для комп'ютера
+## Desktop app
 
-`apps/desktop`: вікно на React і тонкий шар на Rust, який передає демону лише дозволені виклики через
-Unix-сокет. Тунелі, ключі й токени лишаються в демоні, тож вікно можна закрити будь-коли. Права на
-сокет має група `sitka`. Для Windows і macOS потрібні демон із мережевим інтерфейсом системи, канал
-замість Unix-сокета (Windows) та інсталятор із підписом.
+`apps/desktop` is a React window and a thin layer in Rust that passes only allowed calls to the daemon through
+the Unix socket. Tunnels, keys and tokens stay in the daemon, so the window can be closed at any time. The group
+`sitka` has rights to the socket. Windows and macOS need a daemon that uses the network interface of the system,
+a named pipe instead of the Unix socket (Windows) and a signed installer.
 
 ## Kubernetes
 
-- Міграції виконує звичайний Job, а не hook: вбудована БД стартує разом із ним. Його назва залежить
-  від вмісту, тому новий Job з'являється лише після змін. Поди API чекають потрібної схеми
-  (`cli wait`) під своєю обмеженою роллю, пароль власника БД має лише Job.
-- `coordinator` – одна репліка: вузли знаходять одне одного в його пам'яті. Під час його оновлення
-  тунелі працюють далі. `api-*` можна масштабувати.
-- Relay має `externalTrafficPolicy: Local`: STUN повідомляє клієнту адресу, яку бачить, і після NAT
-  кластера вона була б неправильною.
-- NetworkPolicy закриває БД, внутрішній і адмінський API від решти кластера. Адмінського API немає ні
-  в Ingress, ні в Gateway: лише `kubectl port-forward` або вузол у службовій мережі.
+- An ordinary Job applies migrations, not a hook: the bundled database starts together with it. Its name depends
+  on its contents, so a new Job appears only after changes. API pods wait for the schema they need
+  (`cli wait`) under their own restricted role, and only the Job has the password of the database owner.
+- `coordinator` has one replica: nodes find each other in its memory. Tunnels keep working while it is updated.
+  `api-*` can be scaled.
+- The relay has `externalTrafficPolicy: Local`: STUN tells a client the address it sees, which would be wrong
+  after the NAT of the cluster.
+- A NetworkPolicy closes the database, the internal and the admin API to the rest of the cluster. The admin API is
+  neither in the Ingress nor in the Gateway: use `kubectl port-forward` or a node in a management network.
 
-## Перед відкриттям в інтернет
+## Networks are the boundary
 
-Ще немає: перевірки зі справжнім доменом і сертифікатом; опублікованих образів і автоматичної збірки.
+There are no separate access policies. A client keeps several networks at once and a server can be in several as
+well, so different access means different networks. Limiting ports is left to the firewall of the server.
 
-## Етапи
+### Isolation of people
 
-1. **Основа** – схема, API, CLI з кількома акаунтами, Compose. *Зроблено.*
-2. **Тунель** – демон для Linux: кілька мереж в одному TUN, `coordinator`. *Зроблено.*
-3. **NAT і relay** – прямі з'єднання через NAT, relay по UDP, TCP і через вебадресу. *Зроблено.*
-4. **SSO й адмінка** – OIDC, GitHub, MFA, `web-auth`, `web-admin`. *Зроблено*, крім SAML і SCIM.
-5. **Адмінка за VPN** – ключі реєстрації для серверів, вузол `admin-vpn`. *Зроблено.*
-6. **Маршрути, DNS, роутери, вихід в інтернет** – див. нижче. *Зроблено.*
-7. **Helm-чарт** – `deploy/helm/sitka`, див. нижче. *Зроблено.*
-8. **Застосунки** – Tauri для Linux *зроблено*, далі Windows і macOS, потім Android та iOS.
+A switch of a network: people see only servers and routers. `coordinator` does not give people the keys of each
+other, so they cannot connect.
 
-### Етап 6 докладніше
+### Routes to subnets
 
-Окремих правил доступу немає: межею є мережа. Клієнт тримає їх кілька одночасно, сервер теж може
-бути в кількох, тому різний доступ – це різні мережі. Обмеження портів лишається файрволу сервера.
+An administrator assigns a subnet to a node, and the node itself has to allow it separately (`sitka share`), so that
+an administrator cannot open somebody's home network. Only private ranges are possible. If a subnet overlaps with
+a local one, its addresses are replaced as for networks.
 
-1. **Ізоляція людей.** *Зроблено.* Перемикач мережі: люди бачать лише сервери й роутери.
-   `coordinator` не передає людям ключі одне одного, тож з'єднатися вони не можуть.
-2. **Маршрути до підмереж.** *Зроблено.* Адмін призначає підмережу вузлу, а на самому вузлі її
-   дозволяють окремо (`sitka share`), щоб адмін не міг відкрити чужу домашню мережу. Лише
-   приватні діапазони. Якщо підмережа збігається з локальною, діє та сама підміна адрес, що й
-   для мереж. Вузол відкриває з'єднання в підмережу сам, з окремого мережевого стека (gVisor),
-   тому не потрібні ні пересилання пакетів у системі, ні правила NAT. Працюють TCP, UDP і ping;
-   з'єднання з підмережі до клієнтів – ні. Служби на 127.0.0.1 вузла недосяжні.
-3. **Звичайні WireGuard-пристрої.** *Зроблено.* Роутер підключається до вузла-шлюзу з відкритим
-   UDP-портом, а шлюз пересилає пакети іншим вузлам. Шлюз бачить цей трафік розшифрованим.
-   Маршрут через роутер працює в обидва боки. Конфігурація на роутері не оновлюється сама: нові
-   маршрути треба дописати в `AllowedIPs`.
-4. **DNS.** *Зроблено.* Імена на зразок `git.office` мають сервери, роутери й записи, які додав адмін
-   (зокрема для адрес за маршрутом). Пристрої людей звуться `laptop-bob.office`, щоб ніхто не
-   зайняв ім'я сервера назвою свого пристрою. Форми: `git.office`, `git.office.sitka` і повна
-   `git.office.acme.sitka`. Назви транслітеруються: «Офіс 2» стає `ofis-2`.
-   - Якщо ім'я означає різні пристрої в різних мережах, відповіді немає: одна мережа не може
-     перехопити імена іншої. Тоді діє повна форма.
-   - Мережа з назвою справжнього домену (`dev`, `prod`) не має короткої форми, інакше адмін міг би
-     підмінити чужі сайти. Виняток – `office`: цей домен належить Microsoft і сайтів не має.
-   - Сервер імен працює всередині клієнта, на `198.19.127.53` за інтерфейсом `sitka0`, і відкритих
-     портів у системі не додає. Він відповідає лише про свої домени, решта йде до звичайного DNS.
-   - На Linux потрібен systemd-resolved. Без нього мережі працюють, але за адресами.
-5. **Вихід в інтернет.** *Зроблено.* Адмін дозволяє вузол, його власник погоджується
-   (`sitka share МЕРЕЖА internet`), а користувач вмикає в себе (`sitka exit`), один вузол одночасно.
-   - Якщо вузол зник, інтернет блокується, а не йде тихо напряму. IPv6 блокується завжди, бо
-     вузол його не передає. Блокування діє, доки працює демон: до його запуску після
-     перезавантаження і після звичайної зупинки трафік іде напряму.
-   - Імена розв'язує сервер імен вузла, щоб запити не йшли до місцевого провайдера. Без
-     systemd-resolved це не діє.
-   - Локальна мережа користувача лишається доступною. Мережа вузла – ні, як і його власні
-     адреси: інакше з'єднання обійшли б його файрвол.
-   - Вузол відкриває з'єднання сам, як і для підмереж: TCP, UDP і ping. Відповідає за трафік
-     власник адреси вузла.
-   - Сокети самої Sitka мають мітку й ідуть повз тунель (`internal/direct`). Останні адреси
-     серверів зберігаються, щоб знайти їх, коли DNS недоступний.
+The node opens connections into the subnet itself, from a separate network stack (gVisor), so neither packet
+forwarding in the system nor NAT rules are needed. TCP, UDP and ping work; connections from the subnet to clients do
+not. Services on 127.0.0.1 of the node are out of reach.
+
+### Plain WireGuard devices
+
+A router connects to a gateway node with an open UDP port, and the gateway passes packets to other nodes. The gateway
+sees this traffic decrypted. A route through a router works in both directions. The configuration on the
+router does not update itself: new routes have to be added to `AllowedIPs`.
+
+### Names
+
+Servers, routers and records added by an administrator have names such as `git.office`. Devices of people are
+called `laptop-bob.office`, so that nobody can take the name of a server for their own device. The forms are
+`git.office`, `git.office.sitka` and the full `git.office.acme.sitka`. Names are transliterated: «Офіс 2» becomes
+`ofis-2`.
+
+- If a name means different devices in different networks, there is no answer: one network cannot take over the names
+  of another. The full form still works.
+- A network named like a real top-level domain (`dev`, `prod`) has no short form, or an administrator could
+  replace the sites of others. The exception is `office`: that domain belongs to Microsoft and has no sites.
+- The name server runs inside the client, at `198.19.127.53` behind the interface `sitka0`, and opens no
+  ports in the system. It answers only about its own domains, everything else goes to the usual DNS.
+- Linux needs systemd-resolved. Without it networks work, but only by address.
+
+### Internet access
+
+An administrator allows a node, its owner agrees (`sitka share NETWORK internet`), and a user turns it on for their
+device (`sitka exit`), one node at a time.
+
+- If the node disappears, the internet is blocked and does not silently go directly. IPv6 is always blocked,
+  because the node does not pass it on. The block works while the daemon runs: before it starts after a reboot, and
+  after an ordinary stop, traffic goes directly.
+- Names are resolved by the name server of the node, so that queries do not go to the local provider. This does not
+  work without systemd-resolved.
+- The local network of the user stays reachable. The network of the node does not, nor do its own addresses:
+  connections would otherwise bypass its firewall.
+- The node opens connections itself, as for subnets: TCP, UDP and ping. The owner of the node's address answers
+  for the traffic.
+- Sockets of Sitka itself are marked and go past the tunnel (`internal/direct`). The last addresses of servers are
+  stored, to find them when DNS is unavailable.
+
+## Roadmap
+
+Done: the server, the Linux daemon, CLI and app, direct connections and relay, SSO and the admin panel, routes, names,
+routers, internet access, Compose and Helm.
+
+Next, in this order:
+
+1. Checks with a real domain and certificate; published images and packages.
+2. Windows, then macOS.
+3. Android and iOS.
+
+Later: IPv6 inside networks, SAML and SCIM, several replicas of `coordinator`.

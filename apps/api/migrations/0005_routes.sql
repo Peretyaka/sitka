@@ -1,8 +1,8 @@
--- У такій мережі люди бачать лише сервери й роутери, але не одне одного.
+-- In such a network people see only servers and routers, not each other.
 ALTER TABLE networks ADD isolated boolean NOT NULL DEFAULT false;
 
--- Вузол-шлюз приймає звичайні WireGuard-пристрої (роутери) за цією адресою.
--- Такий пристрій належить не людині й не ключу, а шлюзу.
+-- A gateway node accepts plain WireGuard devices (routers) at this address.
+-- Such a device belongs to the gateway, not to a person or a key.
 ALTER TABLE nodes
     ADD endpoint text UNIQUE,
     ADD gateway_id uuid,
@@ -12,7 +12,7 @@ ALTER TABLE nodes
     ADD CHECK (num_nonnulls(user_id, enrollment_key_id, gateway_id) = 1),
     ADD CHECK (gateway_id IS NULL OR endpoint IS NULL);
 
--- Підмережа, доступна через вузол. Перетини перевіряє api під блокуванням мережі.
+-- A subnet reachable through a node. The api checks overlaps while it holds the network lock.
 CREATE TABLE network_routes (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     network_id uuid NOT NULL,

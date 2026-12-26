@@ -1,4 +1,4 @@
-# Додаток до compose.yaml: комп'ютер із застосунком, встановленим із пакета.
+# An addition to compose.yaml: a computer with the app installed from the package.
 services:
   desktop:
     build: {context: ., dockerfile: desktop.Dockerfile}

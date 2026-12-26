@@ -6,47 +6,47 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "sitka/gen/sitka/v1;sitkav1";
 
-// Клієнт <-> coordinator.
+// Client <-> coordinator.
 service CoordinatorService {
-  // Один потік на вузол (пристрій у мережі). Перше повідомлення клієнта: Hello.
-  // Коди UNAUTHENTICATED і PERMISSION_DENIED означають, що доступу більше немає
-  // і клієнт має вимкнути тунель; за інших помилок тунель працює далі.
+  // One stream per node (a device in a network). The client's first message is Hello.
+  // UNAUTHENTICATED and PERMISSION_DENIED mean that access is gone and the client
+  // must take the tunnel down; after other errors the tunnel keeps working.
   rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
 }
 
-// coordinator <-> api (внутрішній контур). Рішення про доступ приймає лише api.
+// coordinator <-> api (internal). Only the api decides about access.
 service AccessService {
-  // Перевіряє, що сесія дійсна і вузол належить її користувачу та має доступ.
+  // Checks that the session is valid and that the node belongs to its user and has access.
   rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
-  // NOT_FOUND, якщо мережі немає.
+  // NOT_FOUND if there is no such network.
   rpc GetNetworkSnapshot(GetNetworkSnapshotRequest) returns (GetNetworkSnapshotResponse);
-  // Порожні повідомлення надходять регулярно й означають, що потік живий.
+  // Empty messages arrive regularly and mean that the stream is alive.
   rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
 }
 
 message Node {
   string id = 1;
   string name = 2;
-  // Порожньо для вузлів, доданих ключем реєстрації.
+  // Empty for nodes added with an enrollment key.
   string user_email = 3;
   bytes public_key = 4;
   string ip = 5;
-  // Чи підключений вузол до coordinator. Заповнює coordinator.
+  // Whether the node is connected to the coordinator. Filled in by the coordinator.
   bool online = 6;
-  // Підмережі, доступні через цей вузол.
+  // Subnets reachable through this node.
   repeated string routes = 7;
-  // Звичайний WireGuard-пристрій (роутер): доступний лише через вузол-шлюз.
+  // A plain WireGuard device (a router): reachable only through a gateway node.
   string gateway_node_id = 8;
-  // UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
+  // The UDP port where this node accepts such devices. 0: not a gateway.
   uint32 gateway_port = 9;
-  // Адмін дозволив вихід в інтернет через цей вузол.
+  // An admin has allowed internet access through this node.
   bool exit = 10;
 }
 
 message DnsRecord {
   string name = 1;
   string ip = 2;
-  // Вузол, якому належить ім'я. Порожньо для записів, доданих адміном.
+  // The node that owns the name. Empty for records added by an admin.
   string node_id = 3;
 }
 
@@ -55,9 +55,9 @@ message NetworkSnapshot {
   string name = 2;
   string cidr = 3;
   repeated Node nodes = 4;
-  // Люди бачать лише сервери й роутери. Застосовує coordinator.
+  // People see only servers and routers. Applied by the coordinator.
   bool isolated = 5;
-  // Мітки для імен: git.<мережа>, git.<мережа>.<організація>.sitka.
+  // Labels for names: git.<network>, git.<network>.<organization>.sitka.
   string dns_name = 6;
   string organization_dns_name = 7;
   repeated DnsRecord records = 8;
@@ -68,8 +68,8 @@ message Hello {
   string node_id = 2;
 }
 
-// Непрозорі для сервера дані встановлення прямого з'єднання. Від клієнта
-// node_id означає отримувача, до клієнта - відправника.
+// Data for setting up a direct connection, opaque to the server. From a client
+// node_id is the recipient, to a client it is the sender.
 message Signal {
   string node_id = 1;
   bytes payload = 2;
@@ -85,9 +85,9 @@ message ConnectRequest {
   }
 }
 
-// STUN і TURN (UDP та TCP) за однією адресою.
+// STUN and TURN (UDP and TCP) at one address.
 message Relay {
-  // Порожньо: той самий хост, що й сервер.
+  // Empty: the same host as the server.
   string host = 1;
   uint32 port = 2;
   string username = 3;
@@ -124,7 +124,7 @@ message GetNetworkSnapshotResponse {
 message WatchChangesRequest {}
 
 message WatchChangesResponse {
-  // Частину змін могло бути пропущено: треба перечитати все.
+  // Some changes may have been missed: read everything again.
   bool all = 1;
   repeated string network_ids = 2;
   repeated string closed_session_ids = 3;

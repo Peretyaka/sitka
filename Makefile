@@ -12,7 +12,7 @@ dev:
 	mkdir -p .cache
 	$(DEV) up -d --wait
 
-# make -j3 test запускає всі частини паралельно
+# make -j3 test runs all parts in parallel
 test: test-api test-core test-desktop
 
 test-api: dev
@@ -24,12 +24,12 @@ test-core: dev
 test-desktop: desktop-image
 	$(DESKTOP) sh -c 'cd src-tauri && cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked'
 
-# Генерує код із proto/; результат зберігається в git
+# Generates code from proto/; the result is kept in git
 proto: dev
 	$(DEV) exec -T -e CGO_ENABLED=0 -e GOBIN=/src/.cache/bin go go install google.golang.org/protobuf/cmd/protoc-gen-go connectrpc.com/connect/cmd/protoc-gen-connect-go
 	cd proto && PATH="$(CURDIR)/.cache/bin:$(CURDIR)/apps/api/node_modules/.bin:$$PATH" sh -c 'buf lint && buf generate'
 
-# Справжні тунелі між контейнерами
+# Real tunnels between containers
 e2e: cli images
 	./test/e2e/run.sh
 
@@ -37,7 +37,7 @@ e2e-desktop: desktop images
 	docker compose -f test/e2e/compose.yaml -f test/e2e/desktop.yaml build -q desktop
 	./test/e2e/desktop.sh
 
-# Чарт у тимчасовому Kubernetes. Не разом з e2e: стенди мають спільні адреси
+# The chart in a throwaway Kubernetes. Not together with e2e: they use the same addresses
 helm: cli images
 	helm lint --strict deploy/helm/sitka --set publicUrl=http://x --set image.registry=x
 	./test/helm/run.sh
@@ -53,11 +53,11 @@ cli: dev
 desktop-image:
 	docker build -q -t sitka-desktop-dev - < apps/desktop/Dockerfile
 
-# Пакети deb і rpm із застосунком, демоном і CLI: .cache/desktop/release/bundle
+# deb and rpm packages with the app, the daemon and the CLI: .cache/desktop/release/bundle
 desktop: cli desktop-image
 	$(DESKTOP) pnpm tauri build
 
-# Стенд з даними, щоб поклацати адмінку й застосунок
+# A stand with data, to try the admin panel and the app
 .PHONY: demo demo-app demo-code demo-stop
 demo: cli images
 	./test/demo/run.sh

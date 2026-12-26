@@ -51,9 +51,9 @@ const (
 
 // CoordinatorServiceClient is a client for the sitka.v1.CoordinatorService service.
 type CoordinatorServiceClient interface {
-	// Один потік на вузол (пристрій у мережі). Перше повідомлення клієнта: Hello.
-	// Коди UNAUTHENTICATED і PERMISSION_DENIED означають, що доступу більше немає
-	// і клієнт має вимкнути тунель; за інших помилок тунель працює далі.
+	// One stream per node (a device in a network). The client's first message is Hello.
+	// UNAUTHENTICATED and PERMISSION_DENIED mean that access is gone and the client
+	// must take the tunnel down; after other errors the tunnel keeps working.
 	Connect(context.Context) *connect.BidiStreamForClient[v1.ConnectRequest, v1.ConnectResponse]
 }
 
@@ -89,9 +89,9 @@ func (c *coordinatorServiceClient) Connect(ctx context.Context) *connect.BidiStr
 
 // CoordinatorServiceHandler is an implementation of the sitka.v1.CoordinatorService service.
 type CoordinatorServiceHandler interface {
-	// Один потік на вузол (пристрій у мережі). Перше повідомлення клієнта: Hello.
-	// Коди UNAUTHENTICATED і PERMISSION_DENIED означають, що доступу більше немає
-	// і клієнт має вимкнути тунель; за інших помилок тунель працює далі.
+	// One stream per node (a device in a network). The client's first message is Hello.
+	// UNAUTHENTICATED and PERMISSION_DENIED mean that access is gone and the client
+	// must take the tunnel down; after other errors the tunnel keeps working.
 	Connect(context.Context, *connect.BidiStream[v1.ConnectRequest, v1.ConnectResponse]) error
 }
 
@@ -127,11 +127,11 @@ func (UnimplementedCoordinatorServiceHandler) Connect(context.Context, *connect.
 
 // AccessServiceClient is a client for the sitka.v1.AccessService service.
 type AccessServiceClient interface {
-	// Перевіряє, що сесія дійсна і вузол належить її користувачу та має доступ.
+	// Checks that the session is valid and that the node belongs to its user and has access.
 	Authenticate(context.Context, *connect.Request[v1.AuthenticateRequest]) (*connect.Response[v1.AuthenticateResponse], error)
-	// NOT_FOUND, якщо мережі немає.
+	// NOT_FOUND if there is no such network.
 	GetNetworkSnapshot(context.Context, *connect.Request[v1.GetNetworkSnapshotRequest]) (*connect.Response[v1.GetNetworkSnapshotResponse], error)
-	// Порожні повідомлення надходять регулярно й означають, що потік живий.
+	// Empty messages arrive regularly and mean that the stream is alive.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error)
 }
 
@@ -191,11 +191,11 @@ func (c *accessServiceClient) WatchChanges(ctx context.Context, req *connect.Req
 
 // AccessServiceHandler is an implementation of the sitka.v1.AccessService service.
 type AccessServiceHandler interface {
-	// Перевіряє, що сесія дійсна і вузол належить її користувачу та має доступ.
+	// Checks that the session is valid and that the node belongs to its user and has access.
 	Authenticate(context.Context, *connect.Request[v1.AuthenticateRequest]) (*connect.Response[v1.AuthenticateResponse], error)
-	// NOT_FOUND, якщо мережі немає.
+	// NOT_FOUND if there is no such network.
 	GetNetworkSnapshot(context.Context, *connect.Request[v1.GetNetworkSnapshotRequest]) (*connect.Response[v1.GetNetworkSnapshotResponse], error)
-	// Порожні повідомлення надходять регулярно й означають, що потік живий.
+	// Empty messages arrive regularly and mean that the stream is alive.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error
 }
 

@@ -1,9 +1,9 @@
--- Повідомляє coordinator про зміни складу мереж і закриті сесії.
--- Вміст: {"network": id} або {"session": sha256 токена}.
+-- Tells the coordinator about changes in networks and closed sessions.
+-- Payload: {"network": id} or {"session": sha256 of the token}.
 CREATE FUNCTION notify_network(id uuid) RETURNS void LANGUAGE sql AS
 $$ SELECT pg_notify('sitka', json_build_object('network', id)::text) $$;
 
--- Для таблиць зі стовпцем network_id.
+-- For tables with a network_id column.
 CREATE FUNCTION network_row_changed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN

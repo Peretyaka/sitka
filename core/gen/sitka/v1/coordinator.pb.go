@@ -26,19 +26,19 @@ type Node struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// Порожньо для вузлів, доданих ключем реєстрації.
+	// Empty for nodes added with an enrollment key.
 	UserEmail string `protobuf:"bytes,3,opt,name=user_email,json=userEmail,proto3" json:"user_email,omitempty"`
 	PublicKey []byte `protobuf:"bytes,4,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	Ip        string `protobuf:"bytes,5,opt,name=ip,proto3" json:"ip,omitempty"`
-	// Чи підключений вузол до coordinator. Заповнює coordinator.
+	// Whether the node is connected to the coordinator. Filled in by the coordinator.
 	Online bool `protobuf:"varint,6,opt,name=online,proto3" json:"online,omitempty"`
-	// Підмережі, доступні через цей вузол.
+	// Subnets reachable through this node.
 	Routes []string `protobuf:"bytes,7,rep,name=routes,proto3" json:"routes,omitempty"`
-	// Звичайний WireGuard-пристрій (роутер): доступний лише через вузол-шлюз.
+	// A plain WireGuard device (a router): reachable only through a gateway node.
 	GatewayNodeId string `protobuf:"bytes,8,opt,name=gateway_node_id,json=gatewayNodeId,proto3" json:"gateway_node_id,omitempty"`
-	// UDP-порт, на якому цей вузол приймає такі пристрої. 0: не шлюз.
+	// The UDP port where this node accepts such devices. 0: not a gateway.
 	GatewayPort uint32 `protobuf:"varint,9,opt,name=gateway_port,json=gatewayPort,proto3" json:"gateway_port,omitempty"`
-	// Адмін дозволив вихід в інтернет через цей вузол.
+	// An admin has allowed internet access through this node.
 	Exit          bool `protobuf:"varint,10,opt,name=exit,proto3" json:"exit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -148,7 +148,7 @@ type DnsRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Ip    string                 `protobuf:"bytes,2,opt,name=ip,proto3" json:"ip,omitempty"`
-	// Вузол, якому належить ім'я. Порожньо для записів, доданих адміном.
+	// The node that owns the name. Empty for records added by an admin.
 	NodeId        string `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -211,9 +211,9 @@ type NetworkSnapshot struct {
 	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Cidr      string                 `protobuf:"bytes,3,opt,name=cidr,proto3" json:"cidr,omitempty"`
 	Nodes     []*Node                `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
-	// Люди бачать лише сервери й роутери. Застосовує coordinator.
+	// People see only servers and routers. Applied by the coordinator.
 	Isolated bool `protobuf:"varint,5,opt,name=isolated,proto3" json:"isolated,omitempty"`
-	// Мітки для імен: git.<мережа>, git.<мережа>.<організація>.sitka.
+	// Labels for names: git.<network>, git.<network>.<organization>.sitka.
 	DnsName             string       `protobuf:"bytes,6,opt,name=dns_name,json=dnsName,proto3" json:"dns_name,omitempty"`
 	OrganizationDnsName string       `protobuf:"bytes,7,opt,name=organization_dns_name,json=organizationDnsName,proto3" json:"organization_dns_name,omitempty"`
 	Records             []*DnsRecord `protobuf:"bytes,8,rep,name=records,proto3" json:"records,omitempty"`
@@ -359,8 +359,8 @@ func (x *Hello) GetNodeId() string {
 	return ""
 }
 
-// Непрозорі для сервера дані встановлення прямого з'єднання. Від клієнта
-// node_id означає отримувача, до клієнта - відправника.
+// Data for setting up a direct connection, opaque to the server. From a client
+// node_id is the recipient, to a client it is the sender.
 type Signal struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -547,10 +547,10 @@ func (*ConnectRequest_Signal) isConnectRequest_Message() {}
 
 func (*ConnectRequest_Keepalive) isConnectRequest_Message() {}
 
-// STUN і TURN (UDP та TCP) за однією адресою.
+// STUN and TURN (UDP and TCP) at one address.
 type Relay struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Порожньо: той самий хост, що й сервер.
+	// Empty: the same host as the server.
 	Host          string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	Port          uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
 	Username      string `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
@@ -953,7 +953,7 @@ func (*WatchChangesRequest) Descriptor() ([]byte, []int) {
 
 type WatchChangesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Частину змін могло бути пропущено: треба перечитати все.
+	// Some changes may have been missed: read everything again.
 	All              bool     `protobuf:"varint,1,opt,name=all,proto3" json:"all,omitempty"`
 	NetworkIds       []string `protobuf:"bytes,2,rep,name=network_ids,json=networkIds,proto3" json:"network_ids,omitempty"`
 	ClosedSessionIds []string `protobuf:"bytes,3,rep,name=closed_session_ids,json=closedSessionIds,proto3" json:"closed_session_ids,omitempty"`

@@ -1,4 +1,4 @@
--- Виконується після кожної міграції. Ролі: див. docs/architecture.md.
+-- Runs after every migration. For the roles see docs/architecture.md.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM sitka_public, sitka_admin;
 GRANT USAGE ON SCHEMA public TO sitka_public, sitka_admin;
 GRANT SELECT ON schema_migrations TO sitka_public, sitka_admin;
@@ -6,7 +6,7 @@ GRANT SELECT ON schema_migrations TO sitka_public, sitka_admin;
 GRANT SELECT ON users, organizations, networks, nodes, network_access, active_nodes TO sitka_public;
 GRANT SELECT, INSERT, DELETE ON sessions TO sitka_public;
 GRANT INSERT, UPDATE (name, session_id), DELETE ON nodes TO sitka_public;
-GRANT UPDATE (password_hash) ON users TO sitka_public; -- люди змінюють свій пароль; сесії закриває тригер
+GRANT UPDATE (password_hash) ON users TO sitka_public; -- people change their own password; a trigger closes the sessions
 GRANT SELECT ON identity_providers, removed_keys, enrollment_keys, network_routes, network_records TO sitka_public;
 GRANT UPDATE (used_at) ON enrollment_keys TO sitka_public;
 GRANT SELECT, INSERT ON user_identities TO sitka_public;
