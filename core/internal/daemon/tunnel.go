@@ -421,6 +421,7 @@ func (t *tunnel) peerConfig(nodeID string) p2p.Config {
 	return p2p.Config{
 		Self:      publicHex(t.node.PublicKey),
 		Servers:   t.servers,
+		Web:       t.account.Relay,
 		Interface: t.d.iface.name(),
 		Avoid:     t.d.inVPN,
 		Send:      func(_ string, payload []byte) { t.signal(nodeID, payload) },

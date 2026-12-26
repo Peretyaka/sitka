@@ -11,6 +11,10 @@
 			flush_interval -1
 		}
 	}
+	# Relay для мереж, де відкрито лише веб.
+	handle /relay {
+		reverse_proxy coordinator:8080
+	}
 	handle {
 		reverse_proxy api-public:3000
 	}

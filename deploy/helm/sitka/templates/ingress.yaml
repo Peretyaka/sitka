@@ -1,4 +1,4 @@
-{{- $paths := list (dict "name" "coordinator" "path" "/sitka.v1.CoordinatorService" "port" 8080) (dict "name" "api-public" "path" "/" "port" 3000) }}
+{{- $paths := list (dict "name" "coordinator" "path" "/sitka.v1.CoordinatorService" "port" 8080) (dict "name" "relay-web" "path" "/relay" "port" 8080) (dict "name" "api-public" "path" "/" "port" 3000) }}
 {{- if .Values.ingress.enabled }}
 {{- range $paths }}
 ---
@@ -37,7 +37,7 @@ spec:
   {{- range $paths }}
     - matches: [{path: {type: PathPrefix, value: {{ .path }}}}]
       backendRefs: [{name: {{ include "sitka.name" $ }}-{{ .name }}, port: {{ .port }}}]
-      {{- if eq .name "coordinator" }}
+      {{- if ne .name "api-public" }}
       timeouts: {request: 0s} # streams last as long as devices are connected
       {{- end }}
   {{- end }}

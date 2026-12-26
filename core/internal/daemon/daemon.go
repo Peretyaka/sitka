@@ -280,7 +280,7 @@ func (d *Daemon) Login(ctx context.Context, server, email, password string) (cli
 	if err != nil {
 		return client.Account{}, err
 	}
-	a, err := client.Login(ctx, server, email, password)
+	a, err := client.Login(ctx, server, email, password, d.hostname)
 	if err != nil {
 		return client.Account{}, err
 	}

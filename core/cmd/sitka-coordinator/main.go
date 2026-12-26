@@ -55,6 +55,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	mux.Handle(sitkav1connect.NewCoordinatorServiceHandler(hub, connect.WithReadMaxBytes(64<<10)))
+	mux.Handle("GET /relay", relay)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("{}")) })
 	srv := &http.Server{Addr: env("LISTEN", ":8080"), Handler: mux, ReadHeaderTimeout: 10 * time.Second, Protocols: coordinator.Protocols()}
 	go func() {

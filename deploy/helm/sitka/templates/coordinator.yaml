@@ -8,6 +8,14 @@ metadata:
 spec:
   selector: {{- include "sitka.selector" (list . "coordinator") | nindent 4 }}
   ports: [{name: h2c, port: 8080, appProtocol: kubernetes.io/h2c}]
+---
+# The same port over HTTP/1.1, which WebSocket needs: the relay for networks that let only the web through.
+apiVersion: v1
+kind: Service
+metadata: {{- include "sitka.meta" (list . "relay-web") | nindent 2 }}
+spec:
+  selector: {{- include "sitka.selector" (list . "coordinator") | nindent 4 }}
+  ports: [{name: http, port: 8080}]
 {{- if not .Values.relay.hostPort }}
 ---
 apiVersion: v1

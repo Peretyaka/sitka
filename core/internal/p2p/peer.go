@@ -27,13 +27,22 @@ const (
 	failedTimeout       = 10 * time.Second
 	keepalive           = 2 * time.Second
 	quiet               = 500 * time.Millisecond
+	// The replaced connection still takes packets sent before the other side switched.
+	overlap = 5 * time.Second
 )
+
+// While the relay is in use, a direct path is tried after these pauses; the last
+// one repeats. Networks change, so a path may appear at any time.
+var improveAfter = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
 
 // Config describes how this node reaches others.
 type Config struct {
 	Self string // own public key, hex
 	// Servers returns the current STUN and TURN servers.
 	Servers func() []*stun.URI
+	// Web opens the relay through the web address of the server, for networks that
+	// allow nothing else. It may be nil.
+	Web func(context.Context) (net.Conn, error)
 	// Interface names the VPN interface, which must not carry its own transport.
 	Interface string
 	// Avoid reports addresses routed into the VPN.
@@ -50,6 +59,8 @@ type message struct {
 	Ufrag     string `json:"ufrag,omitempty"`
 	Pwd       string `json:"pwd,omitempty"`
 	Candidate string `json:"candidate,omitempty"`
+	// An offer to replace a working relayed connection with a direct one.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // Peer maintains the connection to one node.
@@ -157,11 +168,19 @@ func (p *Peer) Path() string {
 
 func (p *Peer) run(ctx context.Context) {
 	defer close(p.done)
-	var cur *attempt
+	var cur, better *attempt // better may replace a working relayed connection
 	online := false
-	retry := time.NewTimer(time.Hour)
+	retry, improve, tries := time.NewTimer(time.Hour), time.NewTimer(time.Hour), 0
 	retry.Stop()
+	improve.Stop()
+	dropBetter := func() {
+		if better != nil {
+			better.agent.Close()
+			better = nil
+		}
+	}
 	drop := func() {
+		dropBetter()
 		if cur != nil {
 			p.conn.Store(nil)
 			p.path.Store(nil)
@@ -173,7 +192,7 @@ func (p *Peer) run(ctx context.Context) {
 	// begin replaces the current attempt with a new one.
 	begin := func(id string) bool {
 		drop()
-		a, err := p.newAttempt(ctx, id)
+		a, err := p.newAttempt(ctx, id, false)
 		if err != nil {
 			slog.Error("cannot prepare a connection", "err", err)
 			retry.Reset(answerTimeout)
@@ -182,21 +201,43 @@ func (p *Peer) run(ctx context.Context) {
 		cur = a
 		return true
 	}
-	start := func(kind string) {
-		ufrag, pwd, err := cur.agent.GetLocalUserCredentials()
+	beginBetter := func(id string) bool {
+		dropBetter()
+		a, err := p.newAttempt(ctx, id, true)
+		if err != nil {
+			slog.Error("cannot prepare a connection", "err", err)
+			return false
+		}
+		better = a
+		return true
+	}
+	start := func(kind string, a *attempt) {
+		ufrag, pwd, err := a.agent.GetLocalUserCredentials()
 		if err != nil {
 			return
 		}
-		p.send(message{Type: kind, ID: cur.id, Ufrag: ufrag, Pwd: pwd})
-		if err := cur.agent.GatherCandidates(); err != nil {
+		p.send(message{Type: kind, ID: a.id, Ufrag: ufrag, Pwd: pwd, Direct: a == better})
+		if err := a.agent.GatherCandidates(); err != nil {
 			slog.Error("cannot gather addresses", "err", err)
 		}
+	}
+	find := func(id string) *attempt {
+		for _, a := range []*attempt{cur, better} {
+			if a != nil && a.id == id {
+				return a
+			}
+		}
+		return nil
+	}
+	scheduleImprove := func() {
+		improve.Reset(improveAfter[min(tries, len(improveAfter)-1)])
+		tries++
 	}
 	// renew asks for a new connection; failed is the attempt that broke, if any.
 	renew := func(failed string) {
 		if p.offers {
 			if begin(rand.Text()) {
-				start("offer")
+				start("offer", cur)
 			}
 		} else {
 			p.send(message{Type: "restart", ID: failed})
@@ -224,8 +265,37 @@ func (p *Peer) run(ctx context.Context) {
 				renew("")
 			}
 
+		case <-improve.C:
+			if p.Path() != "relay" {
+				continue
+			}
+			if online && beginBetter(rand.Text()) {
+				start("offer", better)
+			}
+			scheduleImprove()
+
 		case s := <-p.states:
-			if s.a != cur {
+			if s.a == better && better != nil {
+				slog.Debug("direct connection state", "peer", p.ep.key[:8], "attempt", better.id, "state", s.state)
+				if s.state == ice.ConnectionStateFailed {
+					dropBetter()
+					continue
+				}
+				old := cur
+				cur, better = better, nil
+				p.conn.Store(cur.conn)
+				p.setPath(cur.agent)
+				go p.bind.receive(p, cur.conn)
+				go func() {
+					select {
+					case <-ctx.Done():
+					case <-time.After(overlap):
+					}
+					old.agent.Close()
+				}()
+				continue
+			}
+			if s.a != cur || cur == nil {
 				continue
 			}
 			slog.Debug("connection state", "peer", p.ep.key[:8], "attempt", cur.id, "state", s.state)
@@ -239,6 +309,9 @@ func (p *Peer) run(ctx context.Context) {
 				p.heard.Store(false)
 				go p.bind.receive(p, cur.conn)
 				p.greet(cur.conn)
+				if tries = 0; p.offers {
+					scheduleImprove()
+				}
 			case ice.ConnectionStateFailed:
 				id := cur.id
 				drop()
@@ -249,20 +322,28 @@ func (p *Peer) run(ctx context.Context) {
 
 		case m := <-p.inbox:
 			slog.Debug("received", "peer", p.ep.key[:8], "type", m.Type, "attempt", m.ID, "candidate", m.Candidate)
+			a := find(m.ID)
 			switch {
+			case m.Type == "offer" && m.Direct:
+				if p.offers || p.conn.Load() == nil || a != nil || !beginBetter(m.ID) {
+					continue
+				}
+				better.answered = true
+				start("answer", better)
+				better.conn, _ = better.agent.StartAccept(m.Ufrag, m.Pwd)
 			case m.Type == "offer" && !p.offers && (cur == nil || cur.id != m.ID):
 				if !begin(m.ID) {
 					continue
 				}
 				cur.answered = true
-				start("answer")
+				start("answer", cur)
 				cur.conn, _ = cur.agent.StartAccept(m.Ufrag, m.Pwd)
-			case m.Type == "answer" && p.offers && cur != nil && cur.id == m.ID && !cur.answered:
-				cur.answered = true
-				cur.conn, _ = cur.agent.StartDial(m.Ufrag, m.Pwd)
-			case m.Type == "candidate" && cur != nil && cur.id == m.ID:
+			case m.Type == "answer" && p.offers && a != nil && !a.answered:
+				a.answered = true
+				a.conn, _ = a.agent.StartDial(m.Ufrag, m.Pwd)
+			case m.Type == "candidate" && a != nil:
 				if c, err := ice.UnmarshalCandidate(m.Candidate); err == nil && !p.avoid(c) {
-					cur.agent.AddRemoteCandidate(c)
+					a.agent.AddRemoteCandidate(c)
 				}
 			case m.Type == "restart" && p.offers && (m.ID == "" || cur != nil && cur.id == m.ID):
 				renew("")
@@ -314,17 +395,21 @@ func (p *Peer) setPath(agent *ice.Agent) {
 	p.path.Store(&s)
 }
 
-func (p *Peer) newAttempt(ctx context.Context, id string) (*attempt, error) {
+func (p *Peer) newAttempt(ctx context.Context, id string, direct bool) (*attempt, error) {
 	disconnected, failed, alive := disconnectedTimeout, failedTimeout, keepalive
-	n, err := newNet()
+	n, err := newNet(p.cfg.Web)
 	if err != nil {
 		return nil, err
+	}
+	types := []ice.CandidateType{ice.CandidateTypeHost, ice.CandidateTypeServerReflexive}
+	if !direct {
+		types = append(types, ice.CandidateTypeRelay)
 	}
 	agent, err := ice.NewAgent(&ice.AgentConfig{
 		Net:                 n,
 		Urls:                p.cfg.Servers(),
 		NetworkTypes:        []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6},
-		CandidateTypes:      []ice.CandidateType{ice.CandidateTypeHost, ice.CandidateTypeServerReflexive, ice.CandidateTypeRelay},
+		CandidateTypes:      types,
 		MulticastDNSMode:    ice.MulticastDNSModeDisabled,
 		DisconnectedTimeout: &disconnected,
 		FailedTimeout:       &failed,

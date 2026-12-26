@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,9 +34,12 @@ func TestLoginSendsJSON(t *testing.T) {
 		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
 			t.Errorf("Content-Type %q", ct)
 		}
+		if body, _ := io.ReadAll(r.Body); !strings.Contains(string(body), `"name":"laptop"`) {
+			t.Errorf("the device is not named: %s", body)
+		}
 		w.Write([]byte(`{"token":"t","user":{"email":"me@example.com"}}`))
 	})
-	a, err := Login(t.Context(), srv.Server, "me@example.com", "password")
+	a, err := Login(t.Context(), srv.Server, "me@example.com", "password", "laptop")
 	if err != nil || a.Token != "t" || a.Email != "me@example.com" {
 		t.Fatalf("got %+v, %v", a, err)
 	}

@@ -2,9 +2,12 @@ package p2p
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"strconv"
+	"time"
 
 	"github.com/pion/transport/v5"
 	"github.com/pion/transport/v5/stdnet"
@@ -12,12 +15,21 @@ import (
 	"sitka/internal/direct"
 )
 
-// directNet makes ICE open its sockets outside of any exit node.
-type directNet struct{ *stdnet.Net }
+const (
+	dialTimeout = 10 * time.Second
+	// The relay's own port gets this head start before the web address is tried.
+	webDelay = 700 * time.Millisecond
+)
 
-func newNet() (transport.Net, error) {
+// directNet makes ICE open its sockets outside of any exit node.
+type directNet struct {
+	*stdnet.Net
+	web func(context.Context) (net.Conn, error) // may be nil
+}
+
+func newNet(web func(context.Context) (net.Conn, error)) (transport.Net, error) {
 	n, err := stdnet.NewNet()
-	return directNet{n}, err
+	return directNet{n, web}, err
 }
 
 func (directNet) ListenPacket(network, address string) (net.PacketConn, error) {
@@ -48,13 +60,94 @@ func (n directNet) DialUDP(network string, _, remote *net.UDPAddr) (transport.UD
 	return c.(*net.UDPConn), nil
 }
 
+// DialTCP is used by ICE only to reach the relay. Many networks let nothing but
+// the web through, so the same relay is also available there.
 func (n directNet) DialTCP(network string, _, remote *net.TCPAddr) (transport.TCPConn, error) {
-	c, err := n.Dial(network, remote.String())
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	port := func(ctx context.Context) (net.Conn, error) { return direct.DialContext(ctx, network, remote.String()) }
+	c, err := first(ctx, webDelay, port, n.web)
 	if err != nil {
 		return nil, err
 	}
-	return c.(*net.TCPConn), nil
+	return relayConn{c, remote}, nil
 }
+
+// first returns the connection that is ready first. The second way starts after
+// the delay, or at once if the first one fails.
+func first(ctx context.Context, delay time.Duration, ways ...func(context.Context) (net.Conn, error)) (net.Conn, error) {
+	if ways[len(ways)-1] == nil {
+		ways = ways[:len(ways)-1]
+	}
+	type result struct {
+		c   net.Conn
+		err error
+	}
+	results := make(chan result)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	next, waiting := time.NewTimer(0), 0
+	defer next.Stop()
+	var errs error
+	for len(ways) > 0 || waiting > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(errs, ctx.Err())
+		case <-next.C:
+			if len(ways) == 0 {
+				continue
+			}
+			way := ways[0]
+			ways, waiting = ways[1:], waiting+1
+			go func() {
+				c, err := way(ctx)
+				select {
+				case results <- result{c, err}:
+				case <-ctx.Done():
+					if err == nil {
+						c.Close() // the other way was faster
+					}
+				}
+			}()
+			next.Reset(delay)
+		case r := <-results:
+			if r.err == nil {
+				return r.c, nil
+			}
+			errs, waiting = errors.Join(errs, r.err), waiting-1
+			next.Reset(0)
+		}
+	}
+	return nil, errs
+}
+
+// relayConn lets any connection pass for a TCP one. Only the TURN client uses it,
+// as a plain stream.
+type relayConn struct {
+	net.Conn
+	remote *net.TCPAddr
+}
+
+// ICE needs TCP addresses, which a WebSocket does not have.
+func (c relayConn) RemoteAddr() net.Addr { return c.remote }
+func (c relayConn) LocalAddr() net.Addr {
+	if a, ok := c.Conn.LocalAddr().(*net.TCPAddr); ok {
+		return a
+	}
+	return &net.TCPAddr{IP: net.IPv4zero}
+}
+
+func (c relayConn) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{c.Conn}, r)
+}
+func (c relayConn) CloseRead() error                       { return nil }
+func (c relayConn) CloseWrite() error                      { return nil }
+func (c relayConn) SetLinger(int) error                    { return nil }
+func (c relayConn) SetKeepAlive(bool) error                { return nil }
+func (c relayConn) SetKeepAlivePeriod(time.Duration) error { return nil }
+func (c relayConn) SetNoDelay(bool) error                  { return nil }
+func (c relayConn) SetReadBuffer(int) error                { return nil }
+func (c relayConn) SetWriteBuffer(int) error               { return nil }
 
 func resolve(network, address string) (a netip.AddrPort, err error) {
 	host, service, err := net.SplitHostPort(address)

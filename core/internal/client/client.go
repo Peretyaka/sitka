@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/coder/websocket"
 
 	pb "sitka/gen/sitka/v1"
 	"sitka/gen/sitka/v1/sitkav1connect"
@@ -77,6 +78,20 @@ var streamClient = &http.Client{Transport: &http.Transport{
 	Protocols:           http2Only(),
 	HTTP2:               &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second},
 }}
+
+// webSocketClient speaks HTTP/1.1, which every proxy can turn into a WebSocket.
+var webSocketClient = &http.Client{Transport: &http.Transport{
+	Proxy:               http.ProxyFromEnvironment,
+	DialContext:         direct.DialContext,
+	TLSHandshakeTimeout: 10 * time.Second,
+	Protocols:           http1Only(),
+}}
+
+func http1Only() *http.Protocols {
+	p := new(http.Protocols)
+	p.SetHTTP1(true)
+	return p
+}
 
 func http2Only() *http.Protocols {
 	p := new(http.Protocols)
@@ -150,10 +165,10 @@ func (s signedIn) account(server string) Account {
 	return Account{Server: server, Email: s.User.Email, Token: s.Token}
 }
 
-// Login signs in with a password. The server address must be normalized.
-func Login(ctx context.Context, server, email, password string) (Account, error) {
+// Login signs a device in with a password. The server address must be normalized.
+func Login(ctx context.Context, server, email, password, device string) (Account, error) {
 	var out signedIn
-	err := Account{Server: server}.call(ctx, "POST", "/v1/login", map[string]string{"email": email, "password": password}, &out)
+	err := Account{Server: server}.call(ctx, "POST", "/v1/login", map[string]string{"email": email, "password": password, "name": device}, &out)
 	return out.account(server), err
 }
 
@@ -232,4 +247,13 @@ func (a Account) Join(ctx context.Context, network, name, publicKey string) (n N
 // caller sends Hello first.
 func (a Account) Coordinate(ctx context.Context) *connect.BidiStreamForClient[pb.ConnectRequest, pb.ConnectResponse] {
 	return sitkav1connect.NewCoordinatorServiceClient(streamClient, a.Server).Connect(ctx)
+}
+
+// Relay opens a connection to the relay through the web address of the server.
+func (a Account) Relay(ctx context.Context) (net.Conn, error) {
+	c, _, err := websocket.Dial(ctx, a.Server+"/relay", &websocket.DialOptions{HTTPClient: webSocketClient})
+	if err != nil {
+		return nil, err
+	}
+	return websocket.NetConn(context.Background(), c, websocket.MessageBinary), nil
 }
