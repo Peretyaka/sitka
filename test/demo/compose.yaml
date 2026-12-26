@@ -1,0 +1,105 @@
+# Стенд, щоб поклацати інтерфейс: сервер із даними й кілька пристроїв. Мережа комп'ютера не
+# змінюється: демон застосунку теж працює в контейнері. Запуск: make demo
+name: sitka-demo
+x-api: &api
+  image: sitka-api:dev
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+x-node: &node
+  image: sitka-node:dev
+  command: [-insecure-http]
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+  extra_hosts: ["sitka.localhost:172.31.249.10"]
+services:
+  db:
+    image: postgres:18-alpine
+    environment: {POSTGRES_USER: sitka, POSTGRES_PASSWORD: sitka}
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sitka]
+      interval: 1s
+      retries: 30
+  migrate:
+    <<: *api
+    command: [node, dist/src/cli.js, migrate]
+    environment:
+      DATABASE_URL: postgres://sitka:sitka@db/sitka
+      PUBLIC_DB_PASSWORD: public
+      ADMIN_DB_PASSWORD: admin
+      SECRETS_KEY: only-for-this-demo-stand-not-a-real-secret
+    depends_on:
+      db: {condition: service_healthy}
+  api-public:
+    <<: *api
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", BASE_URL: "http://sitka.localhost:8420", SECRETS_KEY: only-for-this-demo-stand-not-a-real-secret, WEB_ROOT: web/auth, PROXIES: 1}
+  api-admin:
+    <<: *api
+    command: [node, dist/src/main-admin.js]
+    environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka", BASE_URL: "http://localhost:8421", PUBLIC_URL: "http://sitka.localhost:8420", SECRETS_KEY: only-for-this-demo-stand-not-a-real-secret, WEB_ROOT: web/admin}
+    ports: ["127.0.0.1:8421:3000"]
+  api-internal:
+    <<: *api
+    command: [node, dist/src/main-internal.js]
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", INTERNAL_SECRET: demo}
+  coordinator:
+    image: sitka-coordinator:dev
+    environment: {INTERNAL_SECRET: demo, RELAY_HOST: 172.31.249.11}
+    networks: {default: {ipv4_address: 172.31.249.11}}
+  proxy:
+    image: caddy:2-alpine
+    environment: {SITKA_ADDRESS: ":8420"}
+    volumes: ["../../deploy/compose/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: ["127.0.0.1:8420:8420"]
+    networks: {default: {ipv4_address: 172.31.249.10}}
+
+  # Ваш комп'ютер: ним керує застосунок через сокет у .cache/demo/run.
+  computer:
+    <<: *node
+    build: {context: ../e2e, dockerfile: resolved.Dockerfile}
+    image: sitka-e2e-resolved
+    init: true
+    hostname: my-computer
+    volumes: ["../../bin:/sitka:ro", "../../.cache/demo/run:/run/sitka", "computer:/var/lib/sitka"]
+    tmpfs: [/run/dbus]
+    environment: {GID: "${HOST_GID:-1000}"}
+    command:
+      - sh
+      - -c
+      - |
+        grep -q ^sitka: /etc/group || echo "sitka:x:$$GID:" >> /etc/group
+        mkdir -p /run/systemd/resolve && chown systemd-resolve:systemd-resolve /run/systemd/resolve
+        dbus-daemon --system --fork
+        /usr/lib/systemd/systemd-resolved &
+        exec /sitka/sitkad -insecure-http
+
+  # Сервери. Ключі створює run.sh.
+  git:
+    <<: *node
+    hostname: git
+    volumes: ["git:/var/lib/sitka"]
+    environment: {SITKA_SERVER: "http://sitka.localhost:8420", SITKA_KEY: "${GIT_KEY:-}", SITKA_SHARE: "internet,192.168.50.0/24"}
+  database:
+    <<: *node
+    hostname: database
+    volumes: ["database:/var/lib/sitka"]
+    environment: {SITKA_SERVER: "http://sitka.localhost:8420", SITKA_KEY: "${DATABASE_KEY:-}"}
+  nas:
+    <<: *node
+    hostname: nas
+    volumes: ["nas:/var/lib/sitka"]
+    environment: {SITKA_SERVER: "http://sitka.localhost:8420", SITKA_KEY: "${NAS_KEY:-}"}
+  # Комп'ютер колеги.
+  bob:
+    <<: *node
+    hostname: bob-laptop
+    volumes: ["bob:/var/lib/sitka"]
+volumes:
+  db:
+  computer:
+  git:
+  database:
+  nas:
+  bob:
+networks:
+  default: {ipam: {config: [{subnet: 172.31.249.0/24, ip_range: 172.31.249.128/25}]}}

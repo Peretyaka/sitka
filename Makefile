@@ -56,3 +56,17 @@ desktop-image:
 # Пакети deb і rpm із застосунком, демоном і CLI: .cache/desktop/release/bundle
 desktop: cli desktop-image
 	$(DESKTOP) pnpm tauri build
+
+# Стенд з даними, щоб поклацати адмінку й застосунок
+.PHONY: demo demo-app demo-code demo-stop
+demo: cli images
+	./test/demo/run.sh
+
+demo-app:
+	SITKA_SOCKET=$(CURDIR)/.cache/demo/run/sitkad.sock .cache/desktop/release/sitka-desktop
+
+demo-code:
+	@python3 test/e2e/totp.py "$$(cat .cache/demo/totp)"
+
+demo-stop:
+	docker compose -f test/demo/compose.yaml stop -t 2
