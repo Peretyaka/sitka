@@ -80,7 +80,8 @@ jobs:
         if: matrix.part == 'app'
         run: |
           choco install caddy -y --no-progress >/dev/null
-          net start "$(sc query state= all | tr -d '\r' | sed -n 's/^SERVICE_NAME: \(postgresql.*\)/\1/p' | head -n 1)"
+          db=$(sc query state= all | tr -d '\r' | sed -n 's/^SERVICE_NAME: \(postgresql.*\)/\1/p' | head -n 1)
+          sc config "$db" start= demand && net start "$db" # comes with the runner, turned off
           export PATH="$PGBIN:$PATH"
           pnpm --filter @sitka/api build
           test/windows/run.sh
