@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/pion/transport/v5"
@@ -21,27 +22,48 @@ const (
 	webDelay = 700 * time.Millisecond
 )
 
-// directNet makes ICE open its sockets outside of any exit node.
+// directNet makes ICE open its sockets outside of any exit node. It serves one
+// attempt to connect.
 type directNet struct {
 	*stdnet.Net
-	web func(context.Context) (net.Conn, error) // may be nil
+	web     func(context.Context) (net.Conn, error) // may be nil
+	relayed *sync.Map                               // networks used to reach the relay
+}
+
+// ICE goes to the relay from every address of the host. The system knows better
+// which one leads there, and a second path to the same relay is useless.
+var errRelayed = errors.New("already connecting to the relay")
+
+func (n directNet) once(network string) error {
+	if _, again := n.relayed.LoadOrStore(network, true); again {
+		return errRelayed
+	}
+	return nil
 }
 
 func newNet(web func(context.Context) (net.Conn, error)) (transport.Net, error) {
 	n, err := stdnet.NewNet()
-	return directNet{n, web}, err
+	return directNet{n, web, new(sync.Map)}, err
 }
 
-func (directNet) ListenPacket(network, address string) (net.PacketConn, error) {
+// ListenPacket is used by ICE only to reach the relay.
+func (n directNet) ListenPacket(network, _ string) (net.PacketConn, error) {
+	if err := n.once(network); err != nil {
+		return nil, err
+	}
+	return listenPacket(network, ":0")
+}
+
+func listenPacket(network, address string) (net.PacketConn, error) {
 	return direct.ListenConfig().ListenPacket(context.Background(), network, address)
 }
 
-func (n directNet) ListenUDP(network string, local *net.UDPAddr) (transport.UDPConn, error) {
+func (directNet) ListenUDP(network string, local *net.UDPAddr) (transport.UDPConn, error) {
 	address := ":0"
 	if local != nil {
 		address = local.String()
 	}
-	c, err := n.ListenPacket(network, address)
+	c, err := listenPacket(network, address)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +85,9 @@ func (n directNet) DialUDP(network string, _, remote *net.UDPAddr) (transport.UD
 // DialTCP is used by ICE only to reach the relay. Many networks let nothing but
 // the web through, so the same relay is also available there.
 func (n directNet) DialTCP(network string, _, remote *net.TCPAddr) (transport.TCPConn, error) {
+	if err := n.once(network); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 	defer cancel()
 	port := func(ctx context.Context) (net.Conn, error) { return direct.DialContext(ctx, network, remote.String()) }
