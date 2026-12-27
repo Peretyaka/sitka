@@ -15,12 +15,11 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/wlynxg/anet"
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -126,7 +125,7 @@ func target(a netip.AddrPort) (netip.AddrPort, error) {
 	return a, nil
 }
 
-var interfaceAddrs = net.InterfaceAddrs
+var interfaceAddrs = anet.InterfaceAddrs // works on Android as well
 
 // near reports addresses of this host and of networks it is connected to. Its
 // firewall would not stop connections that it makes to itself.
@@ -136,19 +135,6 @@ func near(a netip.Addr) bool {
 		p, err := netip.ParsePrefix(n.String())
 		return err == nil && p.Contains(a)
 	})
-}
-
-// nameserver is what this host uses to look up names.
-func nameserver() (netip.AddrPort, error) {
-	b, err := os.ReadFile("/etc/resolv.conf")
-	for line := range strings.Lines(string(b)) {
-		if f := strings.Fields(line); len(f) > 1 && f[0] == "nameserver" {
-			if a, err := netip.ParseAddr(f[1]); err == nil && a.Is4() {
-				return netip.AddrPortFrom(a, 53), nil
-			}
-		}
-	}
-	return netip.AddrPort{}, errors.Join(errors.New("this host has no IPv4 name server"), err)
 }
 
 func (s *Share) tcp(r *tcp.ForwarderRequest) {

@@ -27,15 +27,15 @@ const (
 type directNet struct {
 	*stdnet.Net
 	web     func(context.Context) (net.Conn, error) // may be nil
-	relayed *sync.Map                               // networks used to reach the relay
+	relayed *sync.Map                               // ways to the relay that are taken
 }
 
 // ICE goes to the relay from every address of the host. The system knows better
 // which one leads there, and a second path to the same relay is useless.
 var errRelayed = errors.New("already connecting to the relay")
 
-func (n directNet) once(network string) error {
-	if _, again := n.relayed.LoadOrStore(network, true); again {
+func (n directNet) once(way string) error {
+	if _, again := n.relayed.LoadOrStore(way, true); again {
 		return errRelayed
 	}
 	return nil
@@ -91,7 +91,16 @@ func (n directNet) DialTCP(network string, _, remote *net.TCPAddr) (transport.TC
 	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 	defer cancel()
 	port := func(ctx context.Context) (net.Conn, error) { return direct.DialContext(ctx, network, remote.String()) }
-	c, err := first(ctx, webDelay, port, n.web)
+	web := n.web
+	if web != nil {
+		web = func(ctx context.Context) (net.Conn, error) {
+			if err := n.once("web"); err != nil { // IPv4 and IPv6 are tried at the same time
+				return nil, err
+			}
+			return n.web(ctx)
+		}
+	}
+	c, err := first(ctx, webDelay, port, web)
 	if err != nil {
 		return nil, err
 	}
