@@ -16,7 +16,7 @@ accounts and several networks **at the same time**, also from different servers.
 | `coordinator` | Go | Live connections, sending snapshots, STUN and relay | done, one replica |
 | `apps/web-auth`, `apps/web-admin` | Next, static | Sign-in page; admin panel. Served by `api-public` and `api-admin` | done |
 | `desktop` | Tauri, React | Window and tray over the local API of the daemon | done for Linux and Windows |
-| `mobile` | React Native | Interface over the shared Go core | planned |
+| `apps/mobile`, `core/mobile` | React Native, Go | Interface over the shared Go core | done for Android |
 
 Only `api` decides about access. `coordinator` receives ready snapshots of networks and contains no business
 rules.
@@ -143,6 +143,18 @@ On Windows the daemon is a service of the system account:
 
 macOS needs a daemon that uses the network interface of the system and a signed installer.
 
+## Android app
+
+The process of the app contains the Go core (`core/mobile`, built by gomobile), a `VpnService` and a React Native
+interface. The interface makes the same calls as the desktop one, but without a socket.
+
+- Android does not let an app change an interface, only replace it. The core collects changes for a moment and asks
+  for a new interface; WireGuard keeps the same device and does not notice (`internal/daemon/iface_vpn.go`).
+- All DNS queries of the phone come to the name server of the core. It answers about networks and passes the rest
+  on to the servers of the current Wi-Fi or mobile network.
+- Sockets of the core are taken out of the VPN with `VpnService.protect`.
+- Accounts and keys are in the private directory of the app and are not backed up.
+
 ## Kubernetes
 
 - An ordinary Job applies migrations, not a hook: the bundled database starts together with it. Its name depends
@@ -215,13 +227,12 @@ device (`sitka exit`), one node at a time. Windows cannot use it yet, but can of
 
 ## Roadmap
 
-Done: the server, the daemon, CLI and app for Linux and Windows, direct connections and relay, SSO and the admin panel, routes, names,
+Done: the server, the daemon, CLI and app for Linux and Windows, the Android app, direct connections and relay, SSO and the admin panel, routes, names,
 routers, internet access, Compose and Helm.
 
 Next, in this order:
 
 1. Checks with a real domain and certificate; published images and packages.
-2. Android, then iOS.
-3. macOS.
+2. iOS, then macOS.
 
 Later: IPv6 inside networks, SAML and SCIM, several replicas of `coordinator`.

@@ -15,15 +15,19 @@ Run `make e2e`, `make e2e-desktop` and `make helm` one at a time: they use the s
 on your computer, `TAILSCALE=1 make e2e` also checks that both work together. `make helm` loads the kernel
 module `br_netfilter`, as any Kubernetes does, and it stays until a reboot or `sudo rmmod br_netfilter`.
 
+`test/windows/run.sh` and `test/android/run.sh` check the installed Windows service and the app in an Android
+emulator. They run on GitHub: the first one changes the system, the second one needs the Android SDK.
+
 | Directory | What is there |
 |---|---|
 | `apps/api` | NestJS: users, access, sign-in. The only place that decides about access |
 | `apps/web-auth`, `apps/web-admin` | Next.js static pages: sign-in and account, admin panel |
 | `apps/desktop` | Tauri app over the local API of the daemon |
+| `apps/mobile` | React Native app for Android, with the Go core inside |
 | `apps/ui` | Colours, logo and components shared by all interfaces |
 | `core` | Go: `coordinator`, the daemon `sitkad` and the CLI `sitka` |
 | `proto` | The protocol between them |
-| `deploy` | Docker Compose, Helm and a systemd service |
+| `deploy` | Docker Compose, Helm, a systemd service, the build for Windows |
 
 The reasons behind the design are in [docs/architecture.md](docs/architecture.md).
 

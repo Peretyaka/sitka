@@ -32,6 +32,24 @@ The installer adds the app, the service `sitkad` and the CLI, `C:\Program Files\
 - Windows Firewall decides what other devices may open on this computer. Windows treats the networks as public.
 - Internet access through another device does not work on Windows yet.
 
+## The Android app
+
+Android 8 or later. Like the Windows installer, the file is built by every run of the checks on GitHub: the
+artifact `sitka-android`. Every build is signed with a new temporary key, so Android refuses to install it over
+another one: remove the old app first and sign in again. To build it yourself you need Go, a JDK, Node, pnpm and
+the Android SDK with the NDK:
+
+```sh
+pnpm install && apps/mobile/android/core.sh
+cd apps/mobile/android && ./gradlew assembleRelease
+```
+
+- Android asks once whether Sitka may create a VPN. It allows only one VPN at a time, so Sitka and, for example,
+  Tailscale do not work together on a phone.
+- Networks work without the window; a notification shows that they are connected.
+- With "Private DNS" set to a particular provider, Android does not ask Sitka about names of networks.
+- A phone uses subnets and internet access of other devices, but does not offer its own.
+
 ## The command line
 
 ```sh
