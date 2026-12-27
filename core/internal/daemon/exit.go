@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"sitka/internal/direct"
+	"sitka/internal/dns"
 	"sitka/internal/inet"
 )
 
@@ -130,17 +131,18 @@ func (d *Daemon) updateExit() bool {
 		slog.Error("cannot change where internet traffic goes", "err", err)
 	}
 	d.exitErr = err
-	switch system := direct.Nameserver(); {
-	case self.IsValid():
-		d.dns.Forward(func(ctx context.Context, network string) (net.Conn, error) {
+	var upstream []dns.Dial
+	if self.IsValid() {
+		upstream = append(upstream, func(ctx context.Context, network string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, netip.AddrPortFrom(inet.ExitDNS, 53).String())
 		})
-	case i < 0 && system.IsValid(): // phones ask us about everything
-		d.dns.Forward(func(ctx context.Context, network string) (net.Conn, error) {
-			return direct.DialContext(ctx, network, system.String())
-		})
-	default:
-		d.dns.Forward(nil)
+	} else if i < 0 { // phones ask us about everything
+		for _, a := range direct.Nameservers() {
+			upstream = append(upstream, func(ctx context.Context, network string) (net.Conn, error) {
+				return direct.DialContext(ctx, network, a.String())
+			})
+		}
 	}
+	d.dns.Forward(upstream...)
 	return i >= 0
 }

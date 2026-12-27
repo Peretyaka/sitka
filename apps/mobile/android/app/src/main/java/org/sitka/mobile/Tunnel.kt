@@ -7,6 +7,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +26,7 @@ object Tunnel : Host {
   private var core: Core? = null
   private var nameservers = ""
   @Volatile private var service = CompletableFuture<TunnelService>()
+  private val guard = VpnService()
   private val background = Executors.newSingleThreadExecutor()
 
   fun init(application: Application) {
@@ -77,8 +79,9 @@ object Tunnel : Host {
     return service.get(10, TimeUnit.SECONDS).establish(vpn).toLong()
   }
 
-  // Before the service exists there is no VPN to avoid.
-  override fun protect(fd: Long): Boolean = service.getNow(null)?.protect(fd.toInt()) ?: true
+  // Works from the moment the user has allowed the VPN, even before the service
+  // runs: connections made earlier must not end up in the VPN later.
+  override fun protect(fd: Long): Boolean = guard.protect(fd.toInt())
 
   fun started(it: TunnelService) {
     service.complete(it)

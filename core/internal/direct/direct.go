@@ -37,12 +37,12 @@ var nameservers atomic.Pointer[[]netip.AddrPort]
 // SetNameservers replaces the name servers of the system.
 func SetNameservers(list []netip.AddrPort) { nameservers.Store(&list) }
 
-// Nameserver returns the first one set by SetNameservers.
-func Nameserver() (a netip.AddrPort) {
-	if l := nameservers.Load(); l != nil && len(*l) > 0 {
-		a = (*l)[0]
+// Nameservers returns those set by SetNameservers.
+func Nameservers() []netip.AddrPort {
+	if l := nameservers.Load(); l != nil {
+		return *l
 	}
-	return a
+	return nil
 }
 
 // nameserver replaces an address that the resolver of Go takes by default.
