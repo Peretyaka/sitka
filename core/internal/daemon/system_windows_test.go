@@ -197,7 +197,7 @@ func TestInstalledService(t *testing.T) {
 		if !s.DNS {
 			t.Error("names are not set up")
 		}
-		get("http://" + s.Peers[0].Name + "." + s.Network + "/")
+		get("http://" + s.Peers[0].Name + "." + s.Domain + "/")
 		// Windows takes the same source address for both, wrong for one of them.
 		_, port, _ := net.SplitHostPort(site.Addr().String())
 		to := net.JoinHostPort(s.Routes[0].Local.Addr().String(), port)
