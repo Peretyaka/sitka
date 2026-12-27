@@ -60,7 +60,8 @@ jobs:
       - uses: actions/setup-node@v7
         if: matrix.part == 'app'
         with: {node-version: 22, cache: pnpm}
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: rust
         if: matrix.part == 'app'
         with:
           path: |
@@ -73,6 +74,13 @@ jobs:
           pnpm install --frozen-lockfile
           (cd apps/desktop/src-tauri && mkdir -p ../dist && cargo clippy --locked -- -D warnings)
           deploy/windows/build.sh
+      - uses: actions/cache/save@v6 # even if the test below fails
+        if: matrix.part == 'app' && steps.rust.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            .cache/desktop
+          key: ${{ steps.rust.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         if: matrix.part == 'app'
         with: {name: sitka-windows, path: .cache/desktop/release/bundle/nsis/*.exe, retention-days: 14}
@@ -82,7 +90,7 @@ jobs:
           choco install caddy -y --no-progress >/dev/null
           db=$(sc query state= all | tr -d '\r' | sed -n 's/^SERVICE_NAME: \(postgresql.*\)/\1/p' | head -n 1)
           sc config "$db" start= demand && net start "$db" # comes with the runner, turned off
-          export PATH="$PGBIN:$PATH"
+          export PATH="$(cygpath -u "$PGBIN"):$PATH"
           pnpm --filter @sitka/api build
           test/windows/run.sh
 
