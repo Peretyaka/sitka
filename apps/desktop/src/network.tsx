@@ -1,14 +1,9 @@
 import { useRef, useState } from 'react';
 import { Alert, Form, useAction } from '@sitka/ui';
-import { call, type Network, type Peer, type Status } from './daemon';
+import { exitsOf, peerState, type Network, type Status } from '@sitka/ui/local-api';
+import { call } from './daemon';
 
 const INTERNET = '0.0.0.0/0';
-
-function state(p: Peer): [string, string] {
-  if (p.via) return p.connected ? ['on', `behind ${p.via}`] : ['off', `behind ${p.via}, which is not connected`];
-  if (p.connected) return p.path === 'relay' ? ['relay', 'through relay'] : ['on', 'direct'];
-  return p.online ? ['relay', 'connecting'] : ['off', 'offline'];
-}
 
 function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -58,7 +53,7 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
   const network = { network: s.id, email: s.email };
   const change = (action: () => Promise<unknown>) => run(() => action().finally(onChange));
   const shared = [...s.shared.map((net) => ({ net, used: true })), ...s.offered.map((net) => ({ net, used: false }))];
-  const exits = s.exit && !s.exits.includes(s.exit) ? [s.exit, ...s.exits] : s.exits;
+  const exits = exitsOf(s);
   return (
     <div className="details">
       <Alert>{error}</Alert>
@@ -68,7 +63,7 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
         <table>
           <tbody>
             {s.peers.map((p) => {
-              const [kind, text] = state(p);
+              const [kind, text] = peerState(p);
               return (
                 <tr key={p.ip}>
                   <td><span className={`dot ${kind}`} />{p.name}</td><td className="muted">{p.user}</td>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Brand, Form, useAction } from '@sitka/ui';
-import { call, openInBrowser, type SignIn } from './daemon';
+import { serverUrl, type SignIn } from '@sitka/ui/local-api';
+import { call, openInBrowser } from './daemon';
 
 export function AddAccount({ first, onCancel, onDone }: { first: boolean; onCancel: () => void; onDone: () => void }) {
   const { busy, error, run } = useAction();
@@ -9,8 +10,7 @@ export function AddAccount({ first, onCancel, onDone }: { first: boolean; onCanc
   useEffect(() => () => { current.current = undefined; }, []);
 
   const start = ({ server = '' }: Record<string, string>) => run(async () => {
-    const address = server.trim();
-    const signIn = await call('signin', { server: address.includes('://') ? address : `https://${address}` });
+    const signIn = await call('signin', { server: serverUrl(server) });
     current.current = signIn;
     setWaiting(signIn);
     await openInBrowser(signIn.url).catch(() => {}); // the address is on the screen as well

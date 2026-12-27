@@ -35,7 +35,7 @@ const (
 // Server answers DNS in packets that the host sends to Address.
 type Server struct {
 	Resolver
-	upstream atomic.Pointer[netip.AddrPort] // for names that are not ours
+	upstream atomic.Pointer[Dial] // for names that are not ours
 	busy     chan struct{}
 	cancel   context.CancelFunc
 	stack    *stack.Stack
@@ -89,7 +89,7 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 				}
 				go func() {
 					defer func() { <-s.busy }()
-					if a := s.ask("udp4", q); a != nil {
+					if a := s.ask("udp", q); a != nil {
 						pc.WriteTo(a, from)
 					}
 				}()
@@ -118,7 +118,7 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 					}
 					a := s.Answer(q)
 					if s.forwards(a) {
-						a = s.ask("tcp4", q)
+						a = s.ask("tcp", q)
 					}
 					if a == nil {
 						return
@@ -131,24 +131,38 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 	return s, nil
 }
 
-// Forward sets who answers queries that are not about our networks. Without a
-// valid address they are refused.
-func (s *Server) Forward(to netip.AddrPort) { s.upstream.Store(&to) }
+// Dial connects to a name server over "udp" or "tcp".
+type Dial func(ctx context.Context, network string) (net.Conn, error)
+
+// Forward sets who answers queries that are not about our networks. Without it
+// they are refused.
+func (s *Server) Forward(to Dial) {
+	if to == nil {
+		s.upstream.Store(nil)
+	} else {
+		s.upstream.Store(&to)
+	}
+}
 
 func (s *Server) forwards(answer []byte) bool {
-	u := s.upstream.Load()
-	return u != nil && u.IsValid() && len(answer) > 3 && dnsmessage.RCode(answer[3]&15) == dnsmessage.RCodeRefused
+	return s.upstream.Load() != nil && len(answer) > 3 && dnsmessage.RCode(answer[3]&15) == dnsmessage.RCodeRefused
 }
 
 // ask passes a query on. It returns nil if there is no answer.
 func (s *Server) ask(network string, q []byte) []byte {
-	c, err := net.DialTimeout(network, s.upstream.Load().String(), forwardTimeout)
+	dial := s.upstream.Load()
+	if dial == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), forwardTimeout)
+	defer cancel()
+	c, err := (*dial)(ctx, network)
 	if err != nil {
 		return nil
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(forwardTimeout))
-	if network == "tcp4" {
+	if network == "tcp" {
 		if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)); err != nil {
 			return nil
 		}

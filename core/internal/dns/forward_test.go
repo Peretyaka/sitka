@@ -1,8 +1,8 @@
 package dns
 
 import (
+	"context"
 	"net"
-	"net/netip"
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -25,7 +25,9 @@ func TestForward(t *testing.T) {
 	if s.forwards(refused) {
 		t.Error("forwards to nowhere")
 	}
-	s.Forward(netip.MustParseAddrPort(pc.LocalAddr().String()))
+	s.Forward(func(ctx context.Context, network string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, pc.LocalAddr().String())
+	})
 	if !s.forwards(refused) || s.forwards([]byte{0, 0, 0, 0}) {
 		t.Error("only names that are not ours should be forwarded")
 	}

@@ -1,0 +1,4 @@
+<resources>
+    <color name="icon">#F1EFE9</color>
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

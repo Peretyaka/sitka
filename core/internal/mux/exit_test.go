@@ -39,7 +39,7 @@ func TestExit(t *testing.T) {
 	}{
 		{"100.64.3.1", site, true},
 		{"100.64.3.1", inet.ExitDNS.String(), true},
-		{"10.7.0.2", site, false},            // an address of another network
+		{"10.7.0.2", site, true},             // leaves with the right address, see flows
 		{"192.168.1.5", site, false},         // a connection from before the exit
 		{"100.64.3.1", "192.168.1.1", false}, // not the internet
 		{"100.64.3.1", "169.254.169.254", false},
@@ -57,6 +57,7 @@ func TestExit(t *testing.T) {
 	}
 
 	// What the exit sends back, or invents.
+	exit.flows.list = nil // these packets are not from the connections above
 	for _, c := range []struct {
 		src, dst string
 		got      bool

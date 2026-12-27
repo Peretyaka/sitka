@@ -51,22 +51,25 @@ type Daemon struct {
 
 // Open creates the interface and restores networks that were up. insecure
 // permits plain HTTP servers and exists for tests.
-func Open(dir string, insecure bool) (*Daemon, error) { return open(dir, insecure, openIface) }
+func Open(dir string, insecure bool) (*Daemon, error) {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	return open(dir, hostname, insecure, openIface)
+}
 
-func open(dir string, insecure bool, openIface func() (iface, error)) (*Daemon, error) {
+func open(dir, hostname string, insecure bool, openIface func() (iface, error)) (*Daemon, error) {
 	if err := stateDir(dir); err != nil {
 		return nil, err
 	}
 	d := &Daemon{
-		path: filepath.Join(dir, "state.json"), insecure: insecure,
+		path: filepath.Join(dir, "state.json"), insecure: insecure, hostname: hostname,
 		tunnels: map[*link]*tunnel{}, used: map[*link][]netip.Prefix{},
 	}
 	var err error
 	if d.state, err = loadState(d.path); err != nil {
 		return nil, fmt.Errorf("read state: %w", err)
-	}
-	if d.hostname, err = os.Hostname(); err != nil {
-		return nil, err
 	}
 	if d.iface, err = openIface(); err != nil {
 		return nil, err

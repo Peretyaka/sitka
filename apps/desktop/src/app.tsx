@@ -1,13 +1,10 @@
 import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Brand, FadeScroll, Logo, useAction } from '@sitka/ui';
-import { accountKey, call, DaemonError, networkKey, openInBrowser, setTray, type Account, type Network, type Status } from './daemon';
+import { accountKey, host, merge, networkKey, type Account, type State } from '@sitka/ui/local-api';
+import { call, DaemonError, openInBrowser, setTray } from './daemon';
 import { NetworkCard } from './network';
 import { AddAccount } from './sign-in';
-
-const host = (server: string) => server.replace(/^https?:\/\//, '');
-
-interface State { accounts: Account[]; networks: Network[]; problems: string[]; status: Status[] }
 
 /** Follows the daemon: its state often, lists on servers rarely. */
 function useDaemon() {
@@ -41,19 +38,6 @@ function useDaemon() {
     return () => { clearInterval(often); clearInterval(rarely); window.removeEventListener('focus', reload); };
   }, [refresh, reload]);
   return { state, failure, refresh, reload };
-}
-
-/** Networks of the servers, and connected ones whose server does not answer now. */
-function merge({ networks, status }: State) {
-  const byKey = new Map(status.map((s) => [networkKey(s), s]));
-  const rows = networks.map((n) => ({ network: n, status: byKey.get(networkKey(n)) }));
-  const listed = new Set(networks.map(networkKey));
-  for (const s of status) {
-    if (listed.has(networkKey(s))) continue;
-    const [organization = '', name = ''] = s.network.split('/');
-    rows.push({ network: { ...s, organization, name, cidr: s.real, up: true }, status: s });
-  }
-  return rows;
 }
 
 export function App() {
