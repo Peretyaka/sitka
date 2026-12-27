@@ -9,7 +9,7 @@ NODES="proxy coordinator api-public api-internal api-admin bob carol site"
 . ./lib.sh
 SERVER=http://172.31.250.10 # the emulator reaches it through this computer
 APP=org.sitka.mobile
-trap 'code=$?; [ $code = 0 ] || { shot failed; adb logcat -d -t 400 "*:W" GoLog:V sitka:V ReactNativeJS:V | tail -n 150; screen | tail -n 60; sitka bob status; }; (exit $code); finish' EXIT
+trap 'code=$?; [ $code = 0 ] || { shot failed; adb logcat -d -b crash | tail -n 40; adb logcat -d -s GoLog sitka ReactNativeJS ReactNative ActivityManager:W | tail -n 80; screen | tail -n 60; sitka bob status; }; (exit $code); finish' EXIT
 
 shot() { adb exec-out screencap -p > "$SHOTS/$1.png" || true; }
 # What is on the screen: a line for each element with its text and centre.
@@ -33,6 +33,7 @@ back_to_app() { adb shell am start -n $APP/.MainActivity >/dev/null; }
 step "install"
 adb install -r "$APK" >/dev/null
 adb shell settings put global device_name phone
+adb shell settings put global hide_error_dialogs 1 # of other apps, on a slow emulator
 adb shell am start -n $APP/.MainActivity >/dev/null
 retry shows "Welcome to Sitka"
 shot welcome
