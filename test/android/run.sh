@@ -23,9 +23,9 @@ for n in E.parse(sys.stdin).iter("node"):
         print((x1 + x2) // 2, (y1 + y2) // 2, a["checked"], a["content-desc"] or "-", "|", a["text"])'
 }
 shows() { screen | has -F "$1"; }
-tap() {
+tap() { # text [number of the match, otherwise the last one]
   retry shows "$1"
-  local x y rest; read -r x y rest <<<"$(screen | grep -F "$1" | tail -n 1)"
+  local x y rest; read -r x y rest <<<"$(screen | grep -F "$1" | sed -n "${2:-\$}p")"
   adb shell input tap "$x" "$y"
 }
 back_to_app() { adb shell am start -n $APP/.MainActivity >/dev/null; }
@@ -101,7 +101,7 @@ retry ping_from_phone 198.19.0.1
 step "internet through bob"
 api PUT "/organizations/$ORG1/nodes/$(api GET "/organizations/$ORG1/nodes" | jq -r '.[] | select(.name == "bob") | .id')/exit" '{"exit":true}' >/dev/null
 sitka bob share office internet
-retry shows devices; tap devices
+retry shows " devices"; tap " devices" 1 # of the first network
 retry shows "Through bob"; tap "Through bob"
 through_bob() { adb shell ping -c1 -W2 203.0.113.10 | has ' 0% packet loss'; }
 retry shows "Internet traffic goes through bob"
