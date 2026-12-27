@@ -6,14 +6,26 @@ APK=$(realpath "$1")
 SHOTS=$(realpath -m "${2:-.cache/android}"); mkdir -p "$SHOTS"
 cd "$(dirname "$0")/../e2e"
 NODES="proxy coordinator api-public api-internal api-admin bob carol site"
+adb shell settings put global hide_error_dialogs 1
 . ./lib.sh
 SERVER=http://172.31.250.10 # the emulator reaches it through this computer
 APP=org.sitka.mobile
 trap 'code=$?; [ $code = 0 ] || { shot failed; adb logcat -d -b crash | tail -n 40; adb logcat -d -s GoLog sitka ReactNativeJS ReactNative ActivityManager:W | tail -n 80; screen | tail -n 60; sitka bob status; }; (exit $code); finish' EXIT
 
 shot() { adb exec-out screencap -p > "$SHOTS/$1.png" || true; }
-# What is on the screen: a line for each element with its text and centre.
+# Right after a start the emulator is slow, and Android complains about its own apps.
 screen() {
+  local all x y rest; all=$(elements)
+  if grep -q "isn't responding" <<<"$all"; then
+    if grep -q "Sitka isn't responding" <<<"$all"; then echo "Sitka hangs" >&2; exit 1; fi
+    read -r x y rest <<<"$(grep '| Wait$' <<<"$all")"
+    adb shell input tap "$x" "$y"
+    return
+  fi
+  echo "$all"
+}
+# What is on the screen: a line for each element with its text and centre.
+elements() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml | python3 -c '
 import re, sys, xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
@@ -33,7 +45,6 @@ back_to_app() { adb shell am start -n $APP/.MainActivity >/dev/null; }
 step "install"
 adb install -r "$APK" >/dev/null
 adb shell settings put global device_name phone
-adb shell settings put global hide_error_dialogs 1 # of other apps, on a slow emulator
 adb shell am start -n $APP/.MainActivity >/dev/null
 retry shows "Welcome to Sitka"
 shot welcome
