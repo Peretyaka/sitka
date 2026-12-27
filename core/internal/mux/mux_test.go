@@ -127,7 +127,7 @@ func TestOverlappingNetworksStaySeparate(t *testing.T) {
 	udp := make([]byte, 12)
 
 	// Wrong source and unknown destination are dropped; the next packets arrive.
-	host.Outbound <- build(protoUDP, "10.7.0.1", "100.64.3.9", udp)
+	host.Outbound <- build(protoUDP, "192.168.0.5", "100.64.3.9", udp)
 	host.Outbound <- build(protoUDP, "10.7.0.1", "8.8.8.8", udp)
 	host.Outbound <- build(protoUDP, "10.7.0.1", "10.7.0.9", udp)
 	host.Outbound <- build(protoUDP, "100.64.3.2", "100.64.3.9", udp)

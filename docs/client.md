@@ -31,8 +31,6 @@ The installer adds the app, the service `sitkad` and the CLI, `C:\Program Files\
   uninstalling.
 - Windows Firewall decides what other devices may open on this computer. Windows treats the networks as public.
 - Internet access through another device does not work on Windows yet.
-- If two networks at once have subnets behind their devices, Windows may choose the address of the wrong network
-  for such a subnet.
 
 ## The command line
 

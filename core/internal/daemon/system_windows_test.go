@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -91,43 +92,58 @@ func (i userIface) setExit(netip.Addr) error                { return errNoExit }
 func (i userIface) clearExit() error                        { return nil }
 func (i userIface) occupied() ([]netip.Prefix, error)       { return nil, nil }
 
-// TestInstalledService connects the installed service to a second device through a
-// real server, see test/windows/run.sh. That device is the first in its network.
-func TestInstalledService(t *testing.T) {
-	server := os.Getenv("SITKA_TEST_SERVER")
-	if server == "" {
-		t.Skip("SITKA_TEST_SERVER is not set")
-	}
-	self := netip.MustParseAddr("10.77.0.1")
+// testPeer is a second device in one network, the first one there. It serves
+// answers on port 80 and shares a subnet.
+func testPeer(t *testing.T, server, network, key string, self netip.Addr, share netip.Prefix, handler http.Handler) {
+	t.Helper()
 	dev := newUserDevice(self)
-	peer, err := open(filepath.Join(t.TempDir(), "state"), true, func() (iface, error) { return userIface{dev}, nil })
+	d, err := open(filepath.Join(t.TempDir(), "state"), true, func() (iface, error) { return userIface{dev}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
-	peer.hostname = "peer"
-	if _, err := peer.Enroll(t.Context(), server, os.Getenv("SITKA_TEST_PEER_KEY")); err != nil {
+	t.Cleanup(func() { d.Close() })
+	d.hostname = "peer-" + network
+	if _, err := d.Enroll(t.Context(), server, key); err != nil {
 		t.Fatal(err)
 	}
-	st, err := peer.Up(t.Context(), "office", "")
+	st, err := d.Up(t.Context(), network, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if st.IP != self {
 		t.Fatalf("the peer is %s, want %s", st.IP, self)
 	}
+	if err := d.Share(network, "", share.String(), true); err != nil {
+		t.Fatal(err)
+	}
 	ln, err := gonet.ListenTCP(dev.stack, tcpip.FullAddress{NIC: 1, Port: 80}, ipv4.ProtocolNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
+	go http.Serve(ln, handler)
+}
+
+// TestInstalledService connects the installed service to devices in two networks
+// through a real server, see test/windows/run.sh.
+func TestInstalledService(t *testing.T) {
+	server := os.Getenv("SITKA_TEST_SERVER")
+	if server == "" {
+		t.Skip("SITKA_TEST_SERVER is not set")
+	}
+	keys := strings.Fields(os.Getenv("SITKA_TEST_KEYS"))
+	host := netip.PrefixFrom(netip.MustParseAddr(os.Getenv("SITKA_TEST_HOST")), 32)
 	big := strings.Repeat("0123456789abcdef", 20<<16) // 20 MB
-	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/big" {
-			io.WriteString(w, big)
-			return
-		}
-		fmt.Fprint(w, r.RemoteAddr)
-	}))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/big", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, big) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.RemoteAddr) })
+	testPeer(t, server, "office", keys[2], netip.MustParseAddr("10.77.0.1"), host, mux)
+	testPeer(t, server, "lab", keys[3], netip.MustParseAddr("10.78.0.1"), host, mux)
+	site, err := net.Listen("tcp4", netip.AddrPortFrom(host.Addr(), 0).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer site.Close()
+	go http.Serve(site, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "site") }))
 
 	call := func(name string, in Request, out any) {
 		t.Helper()
@@ -135,51 +151,69 @@ func TestInstalledService(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	call("enroll", Request{Server: server, Secret: os.Getenv("SITKA_TEST_KEY")}, nil)
-	call("up", Request{Network: "office"}, nil)
+	for i, network := range []string{"office", "lab"} {
+		call("enroll", Request{Server: server, Secret: keys[i]}, nil)
+		call("up", Request{Network: network}, nil)
+	}
 
 	c := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	get := func(url string) (body string, err error) {
-		for range 30 {
+	get := func(url string) string {
+		t.Helper()
+		var err error
+		for range 20 {
 			var res *http.Response
 			if res, err = c.Get(url); err == nil {
-				b, e := io.ReadAll(res.Body)
+				var b []byte
+				b, err = io.ReadAll(res.Body)
 				res.Body.Close()
-				if e == nil {
-					return string(b), nil
+				if err == nil {
+					return string(b)
 				}
-				err = e
 			}
 			time.Sleep(time.Second)
 		}
-		return "", err
+		t.Errorf("%s: %v", url, err)
+		return ""
 	}
-	from, err := get("http://10.77.0.1/")
-	if err != nil {
-		t.Fatal(err)
+	for _, network := range []string{"10.77.0", "10.78.0"} {
+		if from := get("http://" + network + ".1/"); !strings.HasPrefix(from, network+".2:") {
+			t.Errorf("the peer %s.1 sees %s", network, from)
+		}
 	}
-	if !strings.HasPrefix(from, "10.77.0.2:") {
-		t.Errorf("the peer sees %s", from)
+
+	var status []Status
+	for range 30 { // the server announces the subnets
+		call("status", Request{}, &status)
+		if len(status) == 2 && len(status[0].Routes) == 1 && len(status[1].Routes) == 1 {
+			break
+		}
+		time.Sleep(time.Second)
 	}
+	for _, s := range status {
+		if len(s.Peers) != 1 || !s.Peers[0].Connected || len(s.Routes) != 1 {
+			t.Fatalf("status: %+v", s)
+		}
+		t.Logf("%s: %+v, routes %v", s.Network, s.Peers[0], s.Routes)
+		if !s.DNS {
+			t.Error("names are not set up")
+		}
+		get("http://" + s.Peers[0].Name + "." + s.Network + "/")
+		// Windows takes the same source address for both, wrong for one of them.
+		_, port, _ := net.SplitHostPort(site.Addr().String())
+		to := net.JoinHostPort(s.Routes[0].Local.Addr().String(), port)
+		if out, err := net.Dial("udp4", to); err == nil {
+			t.Logf("Windows sends to %s from %s, the network has %s", to, out.LocalAddr(), s.IP)
+			out.Close()
+		}
+		if got := get("http://" + to + "/"); got != "site" {
+			t.Errorf("the subnet of %s: %q", s.Network, got)
+		}
+	}
+
 	c.Timeout = time.Minute
 	start := time.Now()
-	if got, err := get("http://10.77.0.1/big"); err != nil || got != big {
-		t.Errorf("large transfer: %d bytes, %v", len(got), err)
+	if got := get("http://10.77.0.1/big"); got != big {
+		t.Errorf("large transfer: %d bytes", len(got))
 	}
 	t.Logf("20 MB in %v", time.Since(start))
-	var status []Status
-	call("status", Request{}, &status)
-	if len(status) != 1 || len(status[0].Peers) != 1 || !status[0].Peers[0].Connected {
-		t.Fatalf("status: %+v", status)
-	}
-	t.Logf("peer: %+v", status[0].Peers[0])
-	if !status[0].DNS {
-		t.Error("names are not set up")
-	}
-	c.Timeout = 5 * time.Second
-	if _, err := get("http://" + status[0].Peers[0].Name + ".office/"); err != nil {
-		t.Errorf("by name: %v", err)
-	}
-	call("down", Request{Network: "office"}, nil)
-	call("up", Request{Network: "office"}, nil) // stays up for the checks after a restart
 }
