@@ -107,7 +107,8 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: {node-version: 22, cache: pnpm}
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: gradle
         with:
           path: |
             ~/.gradle/caches
@@ -127,6 +128,13 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           mv app/build/outputs/apk/release/app-release.apk /tmp/sitka.apk
           wait; [ "$(cat /tmp/images.code)" = 0 ] || { cat /tmp/images.log; exit 1; }
+      - uses: actions/cache/save@v6 # even if the test below fails
+        if: steps.gradle.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         with: {name: sitka-android, path: /tmp/sitka.apk, retention-days: 14}
       - name: Let the emulator use KVM
