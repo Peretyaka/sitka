@@ -81,7 +81,14 @@ KEYS="$(key windows "$OFFICE") $(key windows "$LAB") $(key peer "$OFFICE") $(key
 
 step "the app finds the service"
 "$APP/sitka-desktop.exe" & app=$!
-sleep 10
+sleep 15
+mkdir -p .cache/windows
+powershell -NoProfile -Command '
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+  [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+  $b.Save("$PWD\.cache\windows\app.png")' || echo "no picture of the screen"
 kill -0 $app || die "the app has closed"
 kill $app
 
