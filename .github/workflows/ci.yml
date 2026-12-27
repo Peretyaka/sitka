@@ -29,3 +29,44 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: mkdir -p .cache bin && sudo modprobe wireguard tun || true
       - run: ${{ matrix.run }}
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: {run: {shell: bash}}
+    env: {CARGO_TARGET_DIR: "${{ github.workspace }}/.cache/desktop"}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: {node-version: 22, cache: pnpm}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: core/go.mod, cache-dependency-path: core/go.sum}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            .cache/desktop
+          key: windows-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+      - run: pnpm install --frozen-lockfile
+      - run: deploy/windows/build.sh tools
+      - name: Core
+        run: |
+          cd core && go vet ./... && go test ./...
+          go test -c -o ../bin/daemon.test.exe ./internal/daemon
+          SITKA_TEST_SYSTEM=1 ../bin/daemon.test.exe -test.v -test.run TestWindows
+      - name: Installer
+        run: |
+          (cd apps/desktop/src-tauri && mkdir -p ../dist && cargo clippy --locked -- -D warnings)
+          deploy/windows/build.sh
+      - uses: actions/upload-artifact@v7
+        with: {name: sitka-windows, path: .cache/desktop/release/bundle/nsis/*.exe, retention-days: 14}
+      - name: Installed service
+        run: |
+          choco install caddy -y --no-progress >/dev/null
+          net start "$(sc query state= all | tr -d '\r' | sed -n 's/^SERVICE_NAME: \(postgresql.*\)/\1/p' | head -n 1)"
+          export PATH="$PGBIN:$PATH"
+          pnpm --filter @sitka/api build
+          test/windows/run.sh

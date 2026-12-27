@@ -145,13 +145,21 @@ function SignOut({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) 
 
 function Unavailable({ failure }: { failure: DaemonError }) {
   const denied = failure.kind === 'denied';
+  const windows = navigator.userAgent.includes('Windows');
+  const [text, command] = denied
+    ? windows
+      ? ['Only people who are signed in at this computer can control its networks.']
+      : ['To control networks on this computer, join the group sitka, then log out and back in:', 'sudo usermod -aG sitka $USER']
+    : windows
+      ? ['Open Terminal as an administrator and start it with this command:', 'net start sitkad']
+      : ['Start it with this command:', 'sudo systemctl enable --now sitkad'];
   return (
     <main className="center">
       <div className="card">
         <Brand />
         <h1>{denied ? 'Permission needed' : 'The Sitka service is not running'}</h1>
-        <p>{denied ? 'To control networks on this computer, join the group sitka, then log out and back in:' : 'Start it with this command:'}</p>
-        <code className="command">{denied ? 'sudo usermod -aG sitka $USER' : 'sudo systemctl enable --now sitkad'}</code>
+        <p>{text}</p>
+        {command && <code className="command">{command}</code>}
         {!denied && <p className="muted">This window continues by itself once the service runs.</p>}
       </div>
     </main>

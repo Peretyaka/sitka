@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"sitka/internal/client"
@@ -49,7 +50,7 @@ func TestStateIsPrivate(t *testing.T) {
 	if err != nil || len(got.Accounts) != 2 || got.Links[0].PrivateKey != s.Links[0].PrivateKey {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" { // there the directory is closed
 		t.Fatalf("mode %v", fi.Mode())
 	}
 }

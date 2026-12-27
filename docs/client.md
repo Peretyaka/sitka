@@ -17,6 +17,23 @@ without the window too.
 
 Names such as `git.office` need systemd-resolved. `sitka status` tells you if it is missing.
 
+## The Windows app
+
+There are no published packages yet. Every run of the checks on GitHub builds an installer: open the latest
+one under [Actions](https://github.com/Peretyaka/sitka/actions/workflows/ci.yml) and download the artifact
+`sitka-windows`. It is not signed, so Windows warns about an unknown publisher. To build it yourself, use Git
+Bash with Go, Node, pnpm and Rust: `pnpm install && deploy/windows/build.sh`.
+
+The installer adds the app, the service `sitkad` and the CLI, `C:\Program Files\Sitka\sitka.exe`.
+
+- Everyone who is signed in at the computer controls all its accounts, as with Wi-Fi.
+- Accounts, keys and `sitkad.log` are in `C:\ProgramData\Sitka`, closed to ordinary users. They stay there after
+  uninstalling.
+- Windows Firewall decides what other devices may open on this computer. Windows treats the networks as public.
+- Internet access through another device does not work on Windows yet.
+- If two networks at once have subnets behind their devices, Windows may choose the address of the wrong network
+  for such a subnet.
+
 ## The command line
 
 ```sh
