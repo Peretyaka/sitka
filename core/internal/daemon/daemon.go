@@ -666,12 +666,16 @@ func (t *tunnel) status() Status {
 	return s
 }
 
+// Status lists networks that are up. One that is being restarted, for example to
+// share a subnet, stays in the list as not connected.
 func (d *Daemon) Status() []Status {
 	d.mu.Lock()
 	var tunnels []*tunnel
 	for _, l := range d.state.Links {
 		if t := d.tunnels[l]; t != nil {
 			tunnels = append(tunnels, t)
+		} else if l.Up {
+			tunnels = append(tunnels, &tunnel{d: d, link: l})
 		}
 	}
 	d.mu.Unlock()

@@ -42,6 +42,10 @@ class TunnelModule(private val context: ReactApplicationContext) : ReactContextB
     }
   }
 
+  /** Whether the user has already allowed a VPN. If not, the app explains itself first. */
+  @ReactMethod
+  fun allowed(promise: Promise) = promise.resolve(VpnService.prepare(context) == null)
+
   /** Resolves to whether this app may create a VPN. Android asks the user once. */
   @ReactMethod
   fun allow(promise: Promise) {

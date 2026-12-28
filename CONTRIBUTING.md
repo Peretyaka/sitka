@@ -40,3 +40,19 @@ The reasons behind the design are in [docs/architecture.md](docs/architecture.md
 - By contributing you agree that your work is published under the [MIT license](LICENSE).
 
 Do not report vulnerabilities in issues, see [SECURITY.md](SECURITY.md).
+
+## Releases
+
+`git tag v1.2.3 && git push origin v1.2.3` builds the clients and creates a **draft** release on GitHub. Check the files,
+then publish it. The `.aab` file is for Google Play.
+
+Android needs a permanent key, otherwise an update does not install over the previous version. Create it once and
+keep a copy outside GitHub: a lost key cannot be replaced.
+
+```sh
+keytool -genkeypair -keystore sitka.keystore -alias sitka -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 sitka.keystore | gh secret set ANDROID_KEYSTORE
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+The Windows installer is not signed yet.

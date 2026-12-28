@@ -4,6 +4,10 @@ apply plugin: "com.facebook.react"
 
 react { autolinkLibrariesWithApp() }
 
+// A release passes its version: ./gradlew -PsitkaVersion=1.2.3
+def version = findProperty("sitkaVersion") ?: "0.1.0"
+def (major, minor, patch) = version.tokenize(".")*.toInteger()
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -15,15 +19,23 @@ android {
         applicationId "org.sitka.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.1.0"
+        versionCode major * 10000 + minor * 100 + patch
+        versionName version
         // Servers without TLS, for tests: ./gradlew -PsitkaInsecure
         buildConfigField "boolean", "INSECURE", project.hasProperty("sitkaInsecure").toString()
     }
+    signingConfigs {
+        published {
+            storeFile file(System.getenv("SITKA_KEYSTORE") ?: "none")
+            storePassword System.getenv("SITKA_KEYSTORE_PASSWORD")
+            keyAlias "sitka"
+            keyPassword System.getenv("SITKA_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
-            // The key of this computer. A published app needs its own.
-            signingConfig signingConfigs.debug
+            // Without the key of published apps, the one of this computer.
+            signingConfig System.getenv("SITKA_KEYSTORE") ? signingConfigs.published : signingConfigs.debug
         }
     }
     packagingOptions { jniLibs { useLegacyPackaging true } }

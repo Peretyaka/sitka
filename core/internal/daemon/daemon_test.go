@@ -100,3 +100,10 @@ func TestServersAreAskedTogether(t *testing.T) {
 		t.Errorf("the order of accounts is lost: %v", n)
 	}
 }
+
+func TestStatusDuringRestart(t *testing.T) {
+	d := &Daemon{state: state{Links: []*link{{NetworkID: "a", Up: true}, {NetworkID: "b"}}}}
+	if s := d.Status(); len(s) != 1 || s[0].ID != "a" || s[0].IP.IsValid() {
+		t.Errorf("%+v", s)
+	}
+}
