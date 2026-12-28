@@ -97,12 +97,11 @@ func (i userIface) occupied() ([]netip.Prefix, error)       { return nil, nil }
 func testPeer(t *testing.T, server, network, key string, self netip.Addr, share netip.Prefix, handler http.Handler) {
 	t.Helper()
 	dev := newUserDevice(self)
-	d, err := open(filepath.Join(t.TempDir(), "state"), true, func() (iface, error) { return userIface{dev}, nil })
+	d, err := open(filepath.Join(t.TempDir(), "state"), "peer-"+network, true, func() (iface, error) { return userIface{dev}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	d.hostname = "peer-" + network
 	if _, err := d.Enroll(t.Context(), server, key); err != nil {
 		t.Fatal(err)
 	}

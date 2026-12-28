@@ -22,9 +22,9 @@ limit, and neither does Sitka. Stay signed in to your company, a client and your
 and use all their networks together, even if they have the same addresses.
 
 > [!WARNING]
-> Sitka is at an early stage. There are clients only for Linux and Windows, there are no published images or
-> packages yet, and nobody has audited the code independently. Try it, but do not rely on it alone
-> to protect something important.
+> Sitka is at an early stage. There are no clients for Apple devices, no published images or packages
+> yet, and nobody has audited the code independently. Try it, but do not rely on it alone to protect
+> something important.
 
 ## What it does
 
@@ -40,9 +40,9 @@ and use all their networks together, even if they have the same addresses.
 - **Routers with plain WireGuard**, where Sitka cannot be installed.
 - **Docker Compose or Helm**, with the bundled PostgreSQL or your own.
 
-| | Server | Linux | Windows | macOS | Android, iOS |
+| | Server | Linux | Windows | Android | macOS, iOS |
 |---|---|---|---|---|---|
-| Status | works | app and CLI | app and CLI | planned | planned |
+| Status | works | app and CLI | app and CLI | app | planned |
 
 ![The admin panel](docs/images/admin.png)
 

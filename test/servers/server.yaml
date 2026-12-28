@@ -1,0 +1,51 @@
+# One complete server. run.sh starts it twice, as separate projects: nothing is shared
+# except the network that stands for the internet. N is the number of the server.
+x-api: &api
+  image: sitka-api:dev
+  networks: [inner]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+services:
+  db:
+    image: postgres:18-alpine
+    environment: {POSTGRES_USER: sitka, POSTGRES_PASSWORD: sitka}
+    networks: [inner]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sitka]
+      interval: 1s
+      retries: 30
+  migrate:
+    <<: *api
+    command: [node, dist/src/cli.js, migrate]
+    environment:
+      DATABASE_URL: postgres://sitka:sitka@db/sitka
+      PUBLIC_DB_PASSWORD: public
+      ADMIN_DB_PASSWORD: admin
+      SECRETS_KEY: "only-for-this-test-not-a-real-secret-${N}"
+    depends_on:
+      db: {condition: service_healthy}
+  api-public:
+    <<: *api
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", BASE_URL: "http://server${N}.test", SECRETS_KEY: "only-for-this-test-not-a-real-secret-${N}", WEB_ROOT: web/auth, PROXIES: 1}
+  api-admin:
+    <<: *api
+    command: [node, dist/src/main-admin.js]
+    environment: {DATABASE_URL: "postgres://sitka_admin:admin@db/sitka", BASE_URL: "http://127.0.0.1:1843${N}", SECRETS_KEY: "only-for-this-test-not-a-real-secret-${N}", WEB_ROOT: web/admin}
+    ports: ["127.0.0.1:1843${N}:3000"]
+  api-internal:
+    <<: *api
+    command: [node, dist/src/main-internal.js]
+    environment: {DATABASE_URL: "postgres://sitka_public:public@db/sitka", INTERNAL_SECRET: "secret-${N}"}
+  coordinator:
+    image: sitka-coordinator:dev
+    environment: {INTERNAL_SECRET: "secret-${N}", RELAY_HOST: "172.31.244.${N}1"}
+    networks: {inner: {}, wan: {ipv4_address: "172.31.244.${N}1"}}
+  proxy:
+    image: caddy:2-alpine
+    environment: {SITKA_ADDRESS: ":80"}
+    volumes: ["../../deploy/compose/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    networks: {inner: {}, wan: {ipv4_address: "172.31.244.${N}0"}}
+networks:
+  inner:
+  wan: {external: true, name: sitka-servers-wan}

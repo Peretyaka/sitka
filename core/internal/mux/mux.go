@@ -152,7 +152,7 @@ func (m *Mux) send(b []byte) {
 		return
 	}
 	for _, p := range *m.ports.Load() {
-		if t := p.table.Load(); t.Default && src == p.selfLocal {
+		if t := p.table.Load(); t.Default && (src == p.selfLocal || m.ours(src) && p.flows.leave(b, p.selfLocal)) {
 			rewrite(b, t.out)
 			p.enqueue(b)
 			return
@@ -305,6 +305,7 @@ func (p *Port) Write(bufs [][]byte, offset int) (int, error) {
 		case !t.in.covers(src):
 			if t.Default && dst == p.self && p.mux.foreign(src) {
 				rewrite(b, t.in)
+				p.flows.enter(b, p.selfLocal)
 				keep = append(keep, buf)
 			}
 		case dst == p.self:

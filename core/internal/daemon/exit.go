@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
 
+	"sitka/internal/direct"
+	"sitka/internal/dns"
 	"sitka/internal/inet"
 )
 
@@ -128,10 +131,18 @@ func (d *Daemon) updateExit() bool {
 		slog.Error("cannot change where internet traffic goes", "err", err)
 	}
 	d.exitErr = err
-	upstream := netip.AddrPort{}
+	var upstream []dns.Dial
 	if self.IsValid() {
-		upstream = netip.AddrPortFrom(inet.ExitDNS, 53)
+		upstream = append(upstream, func(ctx context.Context, network string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, netip.AddrPortFrom(inet.ExitDNS, 53).String())
+		})
+	} else if i < 0 { // phones ask us about everything
+		for _, a := range direct.Nameservers() {
+			upstream = append(upstream, func(ctx context.Context, network string) (net.Conn, error) {
+				return direct.DialContext(ctx, network, a.String())
+			})
+		}
 	}
-	d.dns.Forward(upstream)
+	d.dns.Forward(upstream...)
 	return i >= 0
 }

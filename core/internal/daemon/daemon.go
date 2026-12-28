@@ -51,22 +51,25 @@ type Daemon struct {
 
 // Open creates the interface and restores networks that were up. insecure
 // permits plain HTTP servers and exists for tests.
-func Open(dir string, insecure bool) (*Daemon, error) { return open(dir, insecure, openIface) }
+func Open(dir string, insecure bool) (*Daemon, error) {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	return open(dir, hostname, insecure, openIface)
+}
 
-func open(dir string, insecure bool, openIface func() (iface, error)) (*Daemon, error) {
+func open(dir, hostname string, insecure bool, openIface func() (iface, error)) (*Daemon, error) {
 	if err := stateDir(dir); err != nil {
 		return nil, err
 	}
 	d := &Daemon{
-		path: filepath.Join(dir, "state.json"), insecure: insecure,
+		path: filepath.Join(dir, "state.json"), insecure: insecure, hostname: hostname,
 		tunnels: map[*link]*tunnel{}, used: map[*link][]netip.Prefix{},
 	}
 	var err error
 	if d.state, err = loadState(d.path); err != nil {
 		return nil, fmt.Errorf("read state: %w", err)
-	}
-	if d.hostname, err = os.Hostname(); err != nil {
-		return nil, err
 	}
 	if d.iface, err = openIface(); err != nil {
 		return nil, err
@@ -401,44 +404,83 @@ type Available struct {
 // Networks lists networks of every account. A server that fails is reported in
 // problems and does not hide the others.
 func (d *Daemon) Networks(ctx context.Context) (out []Available, problems []string) {
+	return d.networks(ctx, "", "")
+}
+
+// networks asks all servers at once. With a name it leaves out accounts that
+// cannot have this network, and does not wait for the others once it is found:
+// a server that is down must not hold up networks of another one.
+func (d *Daemon) networks(ctx context.Context, name, email string) (out []Available, problems []string) {
 	d.mu.Lock()
-	accounts := slices.Clone(d.state.Accounts)
+	accounts := slices.DeleteFunc(slices.Clone(d.state.Accounts), func(a client.Account) bool {
+		_, host, _ := strings.Cut(a.Server, "://")
+		return email != "" && !strings.EqualFold(email, a.Email) ||
+			strings.Count(name, "/") == 2 && !strings.HasPrefix(name, host+"/")
+	})
 	up := map[[3]string]bool{}
 	for l := range d.tunnels {
 		up[[3]string{l.Server, l.Email, l.NetworkID}] = true
 	}
 	d.mu.Unlock()
-	for _, a := range accounts {
-		networks, err := a.Networks(ctx)
-		if err != nil {
+	type answer struct {
+		i        int
+		networks []client.Network
+		err      error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make(chan answer, len(accounts))
+	for i, a := range accounts {
+		go func() {
+			n, err := a.Networks(ctx)
+			answers <- answer{i, n, err}
+		}()
+	}
+	all := make([]answer, len(accounts))
+	for range accounts {
+		r := <-answers
+		all[r.i] = r
+		if email != "" && slices.ContainsFunc(r.networks, func(n client.Network) bool { return n.ID == name }) {
+			break // an id and an email mean one network
+		}
+	}
+	for i, a := range accounts { // in the order of accounts
+		if err := all[i].err; err != nil {
 			problems = append(problems, fmt.Sprintf("%s (%s): %v", a.Server, a.Email, err))
 		}
-		for _, n := range networks {
+		for _, n := range all[i].networks {
 			out = append(out, Available{n, a.Server, a.Email, up[[3]string{a.Server, a.Email, n.ID}]})
 		}
 	}
 	return out, problems
 }
 
-// match reports whether a network is what the user asked for: a name,
-// organization/name, or id. email narrows the choice when it is not empty.
-func (n Available) match(name, email string) bool {
-	return (email == "" || strings.EqualFold(email, n.Email)) &&
-		(name == n.Name || name == n.Organization+"/"+n.Name || name == n.ID)
+// named reports whether a network is what the user asked for: a name,
+// organization/name, server/organization/name, or id. email narrows the choice
+// when it is not empty.
+func (l *link) named(name, email string) bool {
+	_, short, _ := strings.Cut(l.Label, "/")
+	_, host, _ := strings.Cut(l.Server, "://")
+	return (email == "" || strings.EqualFold(email, l.Email)) &&
+		(name == short || name == l.Label || name == host+"/"+l.Label || name == l.NetworkID)
 }
+
+const ambiguous = " is ambiguous, use organization/name and account, or server/organization/name"
 
 // Up joins a network and brings it up. If the server is temporarily
 // unreachable, the daemon keeps trying in the background.
 func (d *Daemon) Up(ctx context.Context, name, email string) (Status, error) {
 	d.ops.Lock()
 	defer d.ops.Unlock()
-	all, problems := d.Networks(ctx)
-	all = slices.DeleteFunc(all, func(n Available) bool { return !n.match(name, email) })
+	all, problems := d.networks(ctx, name, email)
+	all = slices.DeleteFunc(all, func(n Available) bool {
+		return !(&link{Server: n.Server, Email: n.Email, NetworkID: n.ID, Label: n.Organization + "/" + n.Name}).named(name, email)
+	})
 	if len(all) == 0 {
 		return Status{}, errors.New(strings.Join(append([]string{"no such network: " + name}, problems...), "\n"))
 	}
 	if len(all) > 1 {
-		msg := name + " is ambiguous, use organization/name and account:"
+		msg := name + ambiguous + ":"
 		for _, n := range all {
 			msg += fmt.Sprintf("\n  %s/%s  %s  %s", n.Organization, n.Name, n.Email, n.Server)
 		}
@@ -497,9 +539,7 @@ func (d *Daemon) find(name, email string) (*link, error) {
 	d.mu.Lock()
 	var found []*link
 	for _, l := range d.state.Links {
-		_, short, _ := strings.Cut(l.Label, "/")
-		if l.Up && (email == "" || strings.EqualFold(email, l.Email)) &&
-			(name == l.Label || name == short || name == l.NetworkID) {
+		if l.Up && l.named(name, email) {
 			found = append(found, l)
 		}
 	}
@@ -510,7 +550,7 @@ func (d *Daemon) find(name, email string) (*link, error) {
 	case 1:
 		return found[0], nil
 	}
-	return nil, errors.New(name + " is ambiguous, use organization/name and account")
+	return nil, errors.New(name + ambiguous)
 }
 
 // Down stops a network. It works without the server.

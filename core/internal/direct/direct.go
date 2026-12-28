@@ -6,7 +6,9 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -26,8 +28,34 @@ func dialer() *net.Dialer {
 }
 
 var resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-	return (&net.Dialer{Control: control}).DialContext(ctx, network, address)
+	return (&net.Dialer{Control: control}).DialContext(ctx, network, nameserver(address))
 }}
+
+// Phones have no file with name servers, the app tells about them.
+var nameservers atomic.Pointer[[]netip.AddrPort]
+
+// SetNameservers replaces the name servers of the system.
+func SetNameservers(list []netip.AddrPort) { nameservers.Store(&list) }
+
+// Nameservers returns those set by SetNameservers.
+func Nameservers() []netip.AddrPort {
+	if l := nameservers.Load(); l != nil {
+		return *l
+	}
+	return nil
+}
+
+// nameserver replaces an address that the resolver of Go takes by default.
+func nameserver(address string) string {
+	l := nameservers.Load()
+	if l == nil || len(*l) == 0 {
+		return address
+	}
+	if strings.HasPrefix(address, "[") { // it tries 127.0.0.1, then [::1]
+		return (*l)[1%len(*l)].String()
+	}
+	return (*l)[0].String()
+}
 
 // ListenConfig opens direct listening sockets.
 func ListenConfig() *net.ListenConfig { return &net.ListenConfig{Control: control} }

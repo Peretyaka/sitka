@@ -1,0 +1,44 @@
+# alice uses both servers, bob only the first, carol only the second. No UDP leaves the
+# network of carol, so she needs the relay of her own server.
+name: sitka-servers-nodes
+x-node: &node
+  image: busybox:1.37
+  init: true
+  command: [/sitka/sitkad, -insecure-http, -debug]
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+  volumes: ["../../bin:/sitka:ro"]
+  networks: [wan]
+  extra_hosts: ["server1.test:172.31.244.10", "server2.test:172.31.244.20"]
+services:
+  alice:
+    <<: *node
+    hostname: alice
+    # Docker may route between its networks; on the internet the network of carol is unreachable.
+    command: [sh, -c, "ip route add blackhole 172.31.245.0/24 && exec /sitka/sitkad -insecure-http -debug"]
+  bob: {<<: *node, hostname: bob}
+  carol:
+    <<: *node
+    hostname: carol
+    networks: [lan]
+    depends_on: [router]
+    command: [sh, -c, "ip route replace default via 172.31.245.2 && exec /sitka/sitkad -insecure-http -debug"]
+  router:
+    build: ../e2e
+    image: sitka-e2e-router
+    init: true
+    cap_add: [NET_ADMIN]
+    sysctls: [net.ipv4.ip_forward=1]
+    command:
+      - sh
+      - -c
+      - |
+        WAN=$$(ip -o route get 172.31.244.10 | sed 's/.* dev \([^ ]*\).*/\1/')
+        iptables -t nat -A POSTROUTING -o $$WAN -j MASQUERADE
+        iptables -A FORWARD -p udp -j DROP
+        exec sleep infinity
+    networks: {wan: {}, lan: {ipv4_address: 172.31.245.2}}
+x-net: &net {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected}}
+networks:
+  wan: {<<: *net, name: sitka-servers-wan, ipam: {config: [{subnet: 172.31.244.0/24, ip_range: 172.31.244.128/25}]}}
+  lan: {<<: *net, ipam: {config: [{subnet: 172.31.245.0/24, ip_range: 172.31.245.128/25}]}}

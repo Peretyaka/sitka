@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "esnext", "lib": ["es2023"], "module": "esnext", "moduleResolution": "bundler", "customConditions": ["react-native"],
+    "jsx": "react-jsx", "strict": true, "noEmit": true, "skipLibCheck": true, "isolatedModules": true, "types": ["react-native"]
+  },
+  "include": ["src", "index.js"]
+}

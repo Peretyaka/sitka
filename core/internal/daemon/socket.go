@@ -28,24 +28,10 @@ type NetworkList struct {
 	Problems []string    `json:"problems"`
 }
 
-// Handler is the local API used by the CLI and desktop interface.
-func (d *Daemon) Handler() http.Handler {
-	mux := http.NewServeMux()
-	handle := func(name string, f func(context.Context, Request) (any, error)) {
-		mux.HandleFunc("POST /"+name, func(w http.ResponseWriter, r *http.Request) {
-			var in Request
-			var out any
-			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in)
-			if err == nil {
-				out, err = f(r.Context(), in)
-			}
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				out = map[string]string{"error": err.Error()}
-			}
-			json.NewEncoder(w).Encode(out)
-		})
-	}
+// Calls is the local API used by all interfaces.
+func (d *Daemon) Calls() map[string]func(context.Context, Request) (any, error) {
+	calls := map[string]func(context.Context, Request) (any, error){}
+	handle := func(name string, f func(context.Context, Request) (any, error)) { calls[name] = f }
 	handle("login", func(ctx context.Context, r Request) (any, error) { return d.Login(ctx, r.Server, r.Email, r.Password) })
 	handle("signin", func(ctx context.Context, r Request) (any, error) { return d.StartSignIn(ctx, r.Server) })
 	handle("signin-wait", func(ctx context.Context, r Request) (any, error) { return d.FinishSignIn(ctx, r.Server, r.Secret) })
@@ -68,6 +54,27 @@ func (d *Daemon) Handler() http.Handler {
 		return nil, d.Exit(ctx, r.Network, r.Email, r.Device)
 	})
 	handle("status", func(context.Context, Request) (any, error) { return d.Status(), nil })
+	return calls
+}
+
+// Handler offers Calls to the CLI and the desktop app.
+func (d *Daemon) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for name, f := range d.Calls() {
+		mux.HandleFunc("POST /"+name, func(w http.ResponseWriter, r *http.Request) {
+			var in Request
+			var out any
+			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in)
+			if err == nil {
+				out, err = f(r.Context(), in)
+			}
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				out = map[string]string{"error": err.Error()}
+			}
+			json.NewEncoder(w).Encode(out)
+		})
+	}
 	return mux
 }
 

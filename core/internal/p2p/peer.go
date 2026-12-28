@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -457,5 +458,8 @@ func (p *Peer) newAttempt(ctx context.Context, id string, direct bool) (*attempt
 // otherVPN recognizes interfaces of mesh VPNs. A tunnel inside their tunnel would
 // win over a direct path, being "local", and break as soon as they are turned off.
 func otherVPN(name string) bool {
+	if runtime.GOOS == "android" && strings.HasPrefix(name, "tun") {
+		return true // there is only one VPN at a time, ours
+	}
 	return strings.HasPrefix(name, "tailscale") || name == "wt0" || name == "CloudflareWARP" // wt0 is NetBird
 }

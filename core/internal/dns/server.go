@@ -27,15 +27,17 @@ import (
 var Address = netip.MustParseAddr("198.19.127.53")
 
 const (
-	nic            = 1
-	maxForwards    = 256
-	forwardTimeout = 5 * time.Second
+	nic             = 1
+	maxForwards     = 256
+	forwardTimeout  = 5 * time.Second
+	forwardRetry    = time.Second
+	forwardAttempts = 3
 )
 
 // Server answers DNS in packets that the host sends to Address.
 type Server struct {
 	Resolver
-	upstream atomic.Pointer[netip.AddrPort] // for names that are not ours
+	upstream atomic.Pointer[[]Dial] // for names that are not ours
 	busy     chan struct{}
 	cancel   context.CancelFunc
 	stack    *stack.Stack
@@ -89,7 +91,7 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 				}
 				go func() {
 					defer func() { <-s.busy }()
-					if a := s.ask("udp4", q); a != nil {
+					if a := s.ask("udp", q); a != nil {
 						pc.WriteTo(a, from)
 					}
 				}()
@@ -118,7 +120,7 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 					}
 					a := s.Answer(q)
 					if s.forwards(a) {
-						a = s.ask("tcp4", q)
+						a = s.ask("tcp", q)
 					}
 					if a == nil {
 						return
@@ -131,24 +133,57 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 	return s, nil
 }
 
-// Forward sets who answers queries that are not about our networks. Without a
-// valid address they are refused.
-func (s *Server) Forward(to netip.AddrPort) { s.upstream.Store(&to) }
+// Dial connects to a name server over "udp" or "tcp".
+type Dial func(ctx context.Context, network string) (net.Conn, error)
+
+// Forward sets who answers queries that are not about our networks, the preferred
+// server first. Without any they are refused.
+func (s *Server) Forward(to ...Dial) { s.upstream.Store(&to) }
 
 func (s *Server) forwards(answer []byte) bool {
 	u := s.upstream.Load()
-	return u != nil && u.IsValid() && len(answer) > 3 && dnsmessage.RCode(answer[3]&15) == dnsmessage.RCodeRefused
+	return u != nil && len(*u) > 0 && len(answer) > 3 && dnsmessage.RCode(answer[3]&15) == dnsmessage.RCodeRefused
 }
 
-// ask passes a query on. It returns nil if there is no answer.
+// ask passes a query on. It returns nil if there is no answer. Packets get lost and
+// servers may be silent, so every forwardRetry it also asks the next server.
 func (s *Server) ask(network string, q []byte) []byte {
-	c, err := net.DialTimeout(network, s.upstream.Load().String(), forwardTimeout)
+	servers := *s.upstream.Load()
+	if len(servers) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), forwardTimeout)
+	defer cancel()
+	attempts := max(len(servers), forwardAttempts)
+	answers := make(chan []byte, attempts)
+	next := time.NewTicker(forwardRetry)
+	defer next.Stop()
+	for sent, failed := 0, 0; ; {
+		if sent < attempts {
+			dial := servers[sent%len(servers)]
+			go func() { answers <- askOne(ctx, dial, network, q) }()
+			sent++
+		}
+		select {
+		case a := <-answers:
+			if failed++; a != nil || failed == attempts {
+				return a
+			}
+		case <-next.C:
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+func askOne(ctx context.Context, dial Dial, network string, q []byte) []byte {
+	c, err := dial(ctx, network)
 	if err != nil {
 		return nil
 	}
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(forwardTimeout))
-	if network == "tcp4" {
+	defer context.AfterFunc(ctx, func() { c.Close() })() // another server was faster
+	if network == "tcp" {
 		if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)); err != nil {
 			return nil
 		}
