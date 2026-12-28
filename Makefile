@@ -57,9 +57,9 @@ cli: dev
 desktop-image:
 	docker build -q -t sitka-desktop-dev - < apps/desktop/Dockerfile
 
-# deb and rpm packages with the app, the daemon and the CLI: .cache/desktop/release/bundle
+# deb and rpm packages with the app, the daemon and the CLI: .cache/desktop/release/bundle. VERSION=1.2.3 sets the version
 desktop: cli desktop-image
-	$(DESKTOP) pnpm tauri build
+	$(DESKTOP) pnpm tauri build $(if $(VERSION),--config '{"version":"$(VERSION)"}')
 
 # A stand with data, to try the admin panel and the app
 .PHONY: demo demo-app demo-code demo-stop

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, BackHandler, Linking, ScrollView, StatusBar, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { accountKey, host, merge, networkKey, type Account, type State } from '@sitka/ui/local-api';
-import { call, connect } from './core';
+import { accountKey, host, merge, networkKey, type Account, type Network, type State } from '@sitka/ui/local-api';
+import { allowed, call, connect } from './core';
+import { Disclosure } from './disclosure';
 import { NetworkCard } from './network';
 import { Alert, Backdrop, Button, Logo, useAction } from './parts';
 import { AddAccount } from './sign-in';
@@ -65,17 +66,23 @@ function Main() {
   const { s } = useTheme();
   const { state, failure, refresh, reload } = useCore();
   const [adding, setAdding] = useState(false);
+  const [explaining, explain] = useState<Network>(); // it waits for the consent to a VPN
   const { busy, error, run } = useAction();
   useEffect(() => {
-    if (!adding) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => { setAdding(false); return true; });
+    if (!adding && !explaining) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { setAdding(false); explain(undefined); return true; });
     return () => back.remove();
-  }, [adding]);
+  }, [adding, explaining]);
 
   if (!state) return <View style={s.center}><Alert>{failure}</Alert></View>;
   const { accounts } = state;
   if (adding || accounts.length === 0) {
     return <AddAccount first={accounts.length === 0} onCancel={() => setAdding(false)} onDone={() => { setAdding(false); void reload(); }} />;
+  }
+  const request = (n: Network) => ({ network: n.id, email: n.email });
+  const up = (n: Network) => run(() => connect(request(n)).finally(refresh));
+  if (explaining) {
+    return <Disclosure server={host(explaining.server)} onCancel={() => explain(undefined)} onAgree={() => { explain(undefined); void up(explaining); }} />;
   }
   const rows = merge(state);
   return (
@@ -86,10 +93,11 @@ function Main() {
       {rows.length === 0 && <Text style={s.muted}>No networks yet. An administrator can give this account access.</Text>}
       {rows.map(({ network: n, status }) => (
         <NetworkCard key={networkKey(n)} network={n} status={status} showAccount={accounts.length > 1} busy={busy} onChange={refresh}
-          onToggle={() => run(() => {
-            const to = { network: n.id, email: n.email };
-            return (status ? call('down', to) : connect(to)).finally(refresh);
-          })} />
+          onToggle={async () => {
+            if (status) await run(() => call('down', request(n)).finally(refresh));
+            else if (await allowed()) await up(n);
+            else explain(n);
+          }} />
       ))}
       <Text style={[s.h2, { paddingTop: 10 }]}>Accounts</Text>
       {accounts.map((a) => <AccountCard key={accountKey(a)} account={a} busy={busy} onSignOut={() => run(async () => { await call('logout', a); await reload(); })} />)}

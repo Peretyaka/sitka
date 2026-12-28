@@ -3,8 +3,11 @@ import { sentence, type Calls, type Request } from '@sitka/ui/local-api';
 
 const native = NativeModules.Tunnel as {
   call(name: string, request: string): Promise<string>;
+  allowed(): Promise<boolean>;
   allow(): Promise<boolean>;
 };
+
+export const allowed = () => native.allowed();
 
 export async function call<K extends keyof Calls>(name: K, request: Request = {}): Promise<Calls[K]> {
   try {

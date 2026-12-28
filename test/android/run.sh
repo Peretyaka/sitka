@@ -74,6 +74,11 @@ for n in bob carol; do
 done
 adb shell input swipe 500 300 500 1500 200; sleep 1
 tap "Connect to first / office"
+retry shows "Sitka needs a VPN" # the app explains itself before Android asks
+shot disclosure
+tap "Not now"; retry shows "Accounts"
+adb shell ip addr | has 'inet 10.7.0.2' && die "connected without consent"
+tap "Connect to first / office"; tap "Agree and continue"
 # Android asks once whether the app may create a VPN.
 for _ in $(seq 20); do screen | has -iE '\| (OK|Allow)$' && break; sleep 1; done
 shot question
