@@ -33,7 +33,7 @@ const usage = `usage:
   sitka exit off                send it directly again
   sitka status                  show connected networks and peers
 
-NETWORK is a name, organization/name, or id.`
+NETWORK is a name, organization/name, server/organization/name, or id.`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -136,9 +136,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		for _, s := range all {
 			if s.IP.IsValid() {
-				fmt.Fprintf(tw, "%s  %s  %s%s\n", s.Network, s.IP, s.Email, remapped(s))
+				fmt.Fprintf(tw, "%s  %s  %s  %s%s\n", s.Network, s.IP, s.Email, s.Server, remapped(s))
 			} else {
-				fmt.Fprintf(tw, "%s  not connected  %s\n", s.Network, s.Email)
+				fmt.Fprintf(tw, "%s  not connected  %s  %s\n", s.Network, s.Email, s.Server)
 			}
 			if s.Error != "" {
 				fmt.Fprintf(tw, "  problem: %s\n", s.Error)

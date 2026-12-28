@@ -1,11 +1,16 @@
 package daemon
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"sitka/internal/client"
 )
@@ -52,5 +57,46 @@ func TestStateIsPrivate(t *testing.T) {
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" { // there the directory is closed
 		t.Fatalf("mode %v", fi.Mode())
+	}
+}
+
+func TestNamed(t *testing.T) {
+	l := &link{Server: "https://vpn.example.com", Email: "me@example.com", NetworkID: "id", Label: "acme/office"}
+	for _, name := range []string{"office", "acme/office", "vpn.example.com/acme/office", "id"} {
+		if !l.named(name, "") || !l.named(name, "ME@example.com") || l.named(name, "you@example.com") {
+			t.Error(name)
+		}
+	}
+	for _, name := range []string{"", "acme", "other.example.com/acme/office", "vpn.example.com/office"} {
+		if l.named(name, "") {
+			t.Errorf("%q must not match", name)
+		}
+	}
+}
+
+func TestServersAreAskedTogether(t *testing.T) {
+	serve := func(id string, delay time.Duration) string {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(delay):
+			}
+			_ = json.NewEncoder(w).Encode([]client.Network{{ID: id, Name: "office", Organization: "acme"}})
+		}))
+		t.Cleanup(s.Close)
+		return s.URL
+	}
+	slow, fast := serve("a", 10*time.Second), serve("b", 0)
+	d := &Daemon{state: state{Accounts: []client.Account{{Server: slow, Email: "me@example.com"}, {Server: fast, Email: "me@example.com"}}}}
+	for _, name := range []string{"b", fast[len("http://"):] + "/acme/office"} {
+		start := time.Now()
+		n, problems := d.networks(context.Background(), name, "me@example.com")
+		if len(n) != 1 || n[0].Server != fast || len(problems) != 0 || time.Since(start) > 5*time.Second {
+			t.Errorf("%s: %v, %v after %v", name, n, problems, time.Since(start))
+		}
+	}
+	d.state.Accounts[0].Server = serve("a", 100*time.Millisecond)
+	if n, _ := d.Networks(context.Background()); len(n) != 2 || n[0].ID != "a" {
+		t.Errorf("the order of accounts is lost: %v", n)
 	}
 }

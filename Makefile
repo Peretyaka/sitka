@@ -6,7 +6,7 @@ DEV := docker compose -f compose.dev.yaml
 DESKTOP := docker run --rm --init -u $(HOST_UID):$(HOST_GID) -v $(CURDIR):/src -w /src/apps/desktop \
 	-e HOME=/src/.cache -e CARGO_HOME=/src/.cache/cargo -e CARGO_TARGET_DIR=/src/.cache/desktop sitka-desktop-dev
 
-.PHONY: proto dev test test-api test-core test-desktop e2e e2e-desktop helm images cli desktop desktop-image
+.PHONY: proto dev test test-api test-core test-desktop e2e e2e-servers e2e-desktop helm images cli desktop desktop-image
 
 dev:
 	mkdir -p .cache
@@ -32,6 +32,10 @@ proto: dev
 # Real tunnels between containers
 e2e: cli images
 	./test/e2e/run.sh
+
+# One device on two independent servers. Has its own addresses, may run next to e2e
+e2e-servers: cli images
+	./test/servers/run.sh
 
 e2e-desktop: desktop images
 	docker compose -f test/e2e/compose.yaml -f test/e2e/desktop.yaml build -q desktop

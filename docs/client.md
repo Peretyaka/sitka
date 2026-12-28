@@ -61,6 +61,10 @@ sudo bin/sitka up office                         # other networks stay connected
 sudo bin/sitka status
 ```
 
+If networks of several servers have the same name, use `server/organization/name`, for example
+`sitka up vpn.example.com/acme/office`. A name of a device that means different devices in two networks is
+not answered at all.
+
 To work without `sudo`, create the group `sitka` before you start the daemon and add yourself to it. An
 example of a systemd service: [`deploy/linux/sitkad.service`](../deploy/linux/sitkad.service).
 

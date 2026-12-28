@@ -16,6 +16,7 @@ jobs:
           - {name: API, run: make test-api}
           - {name: Core, run: make test-core}
           - {name: Tunnels, run: make e2e}
+          - {name: Two servers, run: make e2e-servers}
           - {name: Desktop, run: make test-desktop e2e-desktop}
           - {name: Helm, run: make helm}
     name: ${{ matrix.name }}

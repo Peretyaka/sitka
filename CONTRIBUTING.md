@@ -7,6 +7,7 @@ pnpm install
 make -j3 test         # API, Go and Rust
 make proto            # after changes in proto/
 make e2e              # real tunnels between containers behind NAT
+make e2e-servers      # one device on two independent servers
 make e2e-desktop      # the app from its package, in Debian with systemd
 make helm             # the chart in a throwaway Kubernetes (k3s in Docker)
 ```
