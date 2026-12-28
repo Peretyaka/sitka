@@ -10,12 +10,12 @@ accounts and several networks **at the same time**, also from different servers.
 | `apps/api`, process `api-public` | Nest | Sign-in, registration of devices, IP addresses | done |
 | `apps/api`, process `api-internal` | Nest | Snapshots of networks and changes for `coordinator` | done |
 | `apps/api`, process `api-admin` | Nest | Organizations, members, groups, networks, audit | done |
-| `core/cmd/sitkad` | Go | Daemon: accounts, keys, tunnels | done, Linux |
-| `core/cmd/sitka` | Go | CLI, controls the daemon through a Unix socket | done |
+| `core/cmd/sitkad` | Go | Daemon: accounts, keys, tunnels | done, Linux and Windows |
+| `core/cmd/sitka` | Go | CLI, controls the daemon through a Unix socket or a Windows pipe | done |
 | `proto/` | Protobuf | The contract client ↔ coordinator ↔ api | done |
 | `coordinator` | Go | Live connections, sending snapshots, STUN and relay | done, one replica |
 | `apps/web-auth`, `apps/web-admin` | Next, static | Sign-in page; admin panel. Served by `api-public` and `api-admin` | done |
-| `desktop` | Tauri, React | Window and tray over the local API of the daemon | done for Linux |
+| `desktop` | Tauri, React | Window and tray over the local API of the daemon | done for Linux and Windows |
 | `mobile` | React Native | Interface over the shared Go core | planned |
 
 Only `api` decides about access. `coordinator` receives ready snapshots of networks and contains no business
@@ -128,8 +128,20 @@ CREATE ROLE sitka_admin LOGIN PASSWORD '...';
 
 `apps/desktop` is a React window and a thin layer in Rust that passes only allowed calls to the daemon through
 the Unix socket. Tunnels, keys and tokens stay in the daemon, so the window can be closed at any time. The group
-`sitka` has rights to the socket. Windows and macOS need a daemon that uses the network interface of the system,
-a named pipe instead of the Unix socket (Windows) and a signed installer.
+`sitka` has rights to the socket.
+
+On Windows the daemon is a service of the system account:
+
+- The interface is Wintun. Names go through a rule in the Name Resolution Policy Table, which is deleted when it
+  is not needed and at every start.
+- Control goes through a named pipe under a prefix that only administrators can use, so no program can pose
+  as the daemon. Whoever is signed in at the computer may connect to it, over the network nobody may.
+- The state directory in `ProgramData` is open only to the system and administrators. If somebody else has created
+  it, the daemon refuses to start.
+- Routes on Windows have no source address, so with several networks at once it may send from the address of
+  another one. The daemon replaces that address and remembers the connection for the answers (`internal/mux`).
+
+macOS needs a daemon that uses the network interface of the system and a signed installer.
 
 ## Kubernetes
 
@@ -187,7 +199,7 @@ called `laptop-bob.office`, so that nobody can take the name of a server for the
 ### Internet access
 
 An administrator allows a node, its owner agrees (`sitka share NETWORK internet`), and a user turns it on for their
-device (`sitka exit`), one node at a time.
+device (`sitka exit`), one node at a time. Windows cannot use it yet, but can offer it.
 
 - If the node disappears, the internet is blocked and does not silently go directly. IPv6 is always blocked,
   because the node does not pass it on. The block works while the daemon runs: before it starts after a reboot, and
@@ -203,13 +215,13 @@ device (`sitka exit`), one node at a time.
 
 ## Roadmap
 
-Done: the server, the Linux daemon, CLI and app, direct connections and relay, SSO and the admin panel, routes, names,
+Done: the server, the daemon, CLI and app for Linux and Windows, direct connections and relay, SSO and the admin panel, routes, names,
 routers, internet access, Compose and Helm.
 
 Next, in this order:
 
 1. Checks with a real domain and certificate; published images and packages.
-2. Windows, then macOS.
-3. Android and iOS.
+2. Android, then iOS.
+3. macOS.
 
 Later: IPv6 inside networks, SAML and SCIM, several replicas of `coordinator`.

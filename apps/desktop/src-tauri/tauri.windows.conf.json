@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../../../bin/sitka.exe": "sitka.exe",
+      "../../../bin/sitkad.exe": "sitkad.exe",
+      "../../../bin/wintun.dll": "wintun.dll",
+      "../../../bin/wintun-license.txt": "wintun-license.txt"
+    },
+    "windows": {
+      "nsis": { "installMode": "perMachine", "installerHooks": "windows/hooks.nsh" }
+    }
+  }
+}

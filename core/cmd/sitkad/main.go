@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -18,15 +17,22 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	start := run
+	if asService() {
+		start = runService
+	}
+	if err := start(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "sitkad:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+// run works until ctx ends.
+func run(ctx context.Context) error {
 	socket := flag.String("socket", daemon.DefaultSocket, "control socket")
-	dir := flag.String("state", "/var/lib/sitka", "state directory")
+	dir := flag.String("state", daemon.DefaultState, "state directory")
 	insecure := flag.Bool("insecure-http", false, "allow servers without TLS (tests only)")
 	debug := flag.Bool("debug", false, "log connection details")
 	var forwards []string
@@ -39,11 +45,6 @@ func run() error {
 		slog.SetLogLoggerLevel(slog.LevelDebug)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := os.MkdirAll(filepath.Dir(*socket), 0o755); err != nil {
-		return err
-	}
 	ln, err := daemon.Listen(*socket)
 	if err != nil {
 		return err

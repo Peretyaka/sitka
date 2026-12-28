@@ -1,4 +1,4 @@
-//! Client of the local API of sitkad: JSON over HTTP on a Unix socket.
+//! Client of the local API of sitkad: JSON over HTTP on a Unix socket or a Windows pipe.
 
 use std::io::{ErrorKind, Read, Write};
 
@@ -35,6 +35,29 @@ fn connect() -> std::io::Result<impl Read + Write> {
     std::os::unix::net::UnixStream::connect(path)
 }
 
+/// Only administrators can create pipes under this name, so nobody else can pose as
+/// the service. It learns who we are but cannot act on our behalf.
+#[cfg(windows)]
+fn connect() -> std::io::Result<impl Read + Write> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const PIPE: &str = r"\\.\pipe\ProtectedPrefix\Administrators\Sitka\sitkad";
+    const SECURITY_IDENTIFICATION: u32 = 1 << 16;
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut attempts = 0;
+    loop {
+        let pipe = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(PIPE);
+        match pipe {
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 100 => attempts += 1,
+            other => return other,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 pub fn call(name: &str, request: &Value) -> Result<Value, Error> {
     exchange(connect()?, name, request)
 }
@@ -54,7 +77,7 @@ fn exchange(mut stream: impl Read + Write, name: &str, request: &Value) -> Resul
     Err(Error::failed(value["error"].as_str().unwrap_or("sitkad refused the request")))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use serde_json::json;

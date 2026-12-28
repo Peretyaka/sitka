@@ -8,13 +8,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/user"
-	"strconv"
 
 	"sitka/internal/client"
 )
-
-const DefaultSocket = "/run/sitka/sitkad.sock"
 
 // Request is the body of every local API call; unused fields stay empty.
 type Request struct {
@@ -75,32 +71,6 @@ func (d *Daemon) Handler() http.Handler {
 	return mux
 }
 
-// Listen opens the control socket for root and, if it exists, the group sitka.
-// Whoever can open it controls every account of this daemon.
-func Listen(path string) (net.Listener, error) {
-	if c, err := net.Dial("unix", path); err == nil {
-		c.Close()
-		return nil, errors.New("sitkad is already running")
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	err = os.Chmod(path, 0o600)
-	if g, e := user.LookupGroup("sitka"); e == nil && err == nil {
-		gid, _ := strconv.Atoi(g.Gid)
-		err = errors.Join(os.Chown(path, -1, gid), os.Chmod(path, 0o660))
-	}
-	if err != nil {
-		ln.Close()
-		return nil, err
-	}
-	return ln, nil
-}
-
 // Call performs a local API request.
 func Call(ctx context.Context, socket, name string, in Request, out any) error {
 	body, err := json.Marshal(in)
@@ -108,8 +78,7 @@ func Call(ctx context.Context, socket, name string, in Request, out any) error {
 		return err
 	}
 	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", socket)
+		return dialSocket(ctx, socket)
 	}}}
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://sitkad/"+name, bytes.NewReader(body))
 	if err != nil {
@@ -118,7 +87,7 @@ func Call(ctx context.Context, socket, name string, in Request, out any) error {
 	res, err := c.Do(req)
 	switch {
 	case errors.Is(err, os.ErrPermission):
-		return errors.New("no permission to control sitkad: use sudo or join the group sitka")
+		return errors.New("no permission to control sitkad: " + permissionHint)
 	case err != nil:
 		return errors.New("sitkad is not running")
 	}

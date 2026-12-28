@@ -140,8 +140,9 @@ func (m *Mux) send(b []byte) {
 		if !t.out.covers(dst) {
 			continue
 		}
-		if src != p.selfLocal {
-			return // never leak an address of one network into another
+		// Never leak an address of one network into another.
+		if src != p.selfLocal && !(m.ours(src) && p.flows.leave(b, p.selfLocal)) {
+			return
 		}
 		rewrite(b, t.out)
 		p.enqueue(b)
@@ -157,6 +158,11 @@ func (m *Mux) send(b []byte) {
 			return
 		}
 	}
+}
+
+// ours reports whether the host has this address in a network that is up.
+func (m *Mux) ours(a netip.Addr) bool {
+	return slices.ContainsFunc(*m.ports.Load(), func(p *Port) bool { return p.selfLocal == a })
 }
 
 // foreign reports whether a packet from src may come from the internet, that is,
@@ -176,6 +182,7 @@ type Port struct {
 	done            chan struct{}
 	once            sync.Once
 	table           atomic.Pointer[table]
+	flows           flows
 }
 
 // Route is a subnet behind another node. The host sees it as Local.
@@ -302,6 +309,7 @@ func (p *Port) Write(bufs [][]byte, offset int) (int, error) {
 			}
 		case dst == p.self:
 			rewrite(b, t.in)
+			p.flows.enter(b, p.selfLocal)
 			keep = append(keep, buf)
 		case contains(t.Shared, dst), t.Exit && !t.in.covers(dst) && (inet.Public(dst) || dst == inet.ExitDNS):
 			t.Deliver(b)

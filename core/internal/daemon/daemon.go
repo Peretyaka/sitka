@@ -51,8 +51,10 @@ type Daemon struct {
 
 // Open creates the interface and restores networks that were up. insecure
 // permits plain HTTP servers and exists for tests.
-func Open(dir string, insecure bool) (*Daemon, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string, insecure bool) (*Daemon, error) { return open(dir, insecure, openIface) }
+
+func open(dir string, insecure bool, openIface func() (iface, error)) (*Daemon, error) {
+	if err := stateDir(dir); err != nil {
 		return nil, err
 	}
 	d := &Daemon{
