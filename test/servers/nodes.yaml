@@ -11,7 +11,11 @@ x-node: &node
   networks: [wan]
   extra_hosts: ["server1.test:172.31.244.10", "server2.test:172.31.244.20"]
 services:
-  alice: {<<: *node, hostname: alice}
+  alice:
+    <<: *node
+    hostname: alice
+    # Docker may route between its networks; on the internet the network of carol is unreachable.
+    command: [sh, -c, "ip route add blackhole 172.31.245.0/24 && exec /sitka/sitkad -insecure-http -debug"]
   bob: {<<: *node, hostname: bob}
   carol:
     <<: *node
