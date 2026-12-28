@@ -53,15 +53,23 @@ func (d *Daemon) updateNames() {
 	}
 	d.mu.Unlock()
 	var zones []dns.Zone
+	var sites []dns.Site
 	for _, t := range tunnels {
 		t.mu.Lock()
 		if t.zone != nil {
 			zones = append(zones, *t.zone)
 		}
+		sites = append(sites, t.lookups...)
 		t.mu.Unlock()
 	}
 	d.dns.Set(zones)
+	d.dns.SetSites(sites)
 	domains := dns.Domains(zones)
+	for _, s := range sites {
+		domains = append(domains, s.Domain)
+	}
+	slices.Sort(domains)
+	domains = slices.Compact(domains)
 	if d.updateExit() {
 		domains = append(domains, ".") // names of the internet are looked up at the exit
 	}

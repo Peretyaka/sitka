@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Form } from '@sitka/ui';
 import { DangerButton, date, Links, Log, Table, useData } from './common';
 import type { SectionProps } from './panel';
-import type { Device, EnrollmentKey, Group, DnsRecord, LogEntry, Member, Network, Role, Route } from './types';
+import type { Device, EnrollmentKey, Group, DnsRecord, LogEntry, Member, Network, Role, Route, Site } from './types';
 
 export function Members({ org, me }: SectionProps) {
   const { data, change, busy, error } = useData<{ members: Member[] }>({ members: `${org}/members` });
@@ -171,7 +171,7 @@ export function Keys({ org }: SectionProps) {
 const nodeOption = (d: Device) => <option key={d.id} value={d.id}>{d.network} / {d.name}</option>;
 
 export function Routes({ org }: SectionProps) {
-  const { data, change, busy, error } = useData<{ routes: Route[]; devices: Device[] }>({ routes: `${org}/routes`, devices: `${org}/nodes` });
+  const { data, change, busy, error } = useData<{ routes: Route[]; sites: Site[]; devices: Device[] }>({ routes: `${org}/routes`, sites: `${org}/domains`, devices: `${org}/nodes` });
   const own = data?.devices.filter((d) => !d.gateway) ?? [];
   return (
     <>
@@ -190,6 +190,25 @@ export function Routes({ org }: SectionProps) {
             <tr key={r.id}>
               <td><code>{r.cidr}</code></td><td>{r.network}</td><td>{r.node}</td>
               <td className="actions"><DangerButton disabled={busy} confirm={`Remove the route to ${r.cidr}?`} onClick={() => change('DELETE', `${org}/routes/${r.id}`)}>Remove</DangerButton></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <h2 style={{ marginTop: '1.5rem' }}>Sites</h2>
+      <p className="muted">
+        A site, with everything below its domain, can open through a device, for example if it lets in only the address of the office. Allow it on the device too: <code>sitka share NETWORK SITE</code>. Each person turns it on in the app. Other sites open as before.
+      </p>
+      <Form className="card row" onSubmit={(values) => change('POST', `${org}/domains`, values)}>
+        <label>Site<input name="domain" placeholder="crm.example.com" required /></label>
+        <label>Through<select name="node_id" required>{own.map(nodeOption)}</select></label>
+        <button className="primary" disabled={busy || !own.length}>Add site</button>
+      </Form>
+      {data && (
+        <Table head={['Site', 'Network', 'Through', '']} empty="No sites. They open directly.">
+          {data.sites.map((s) => (
+            <tr key={s.id}>
+              <td>{s.domain}</td><td>{s.network}</td><td>{s.node}</td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Remove ${s.domain}? It will open directly.`} onClick={() => change('DELETE', `${org}/domains/${s.id}`)}>Remove</DangerButton></td>
             </tr>
           ))}
         </Table>

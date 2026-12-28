@@ -108,10 +108,21 @@ retry through "$B"
 ui choose 'Internet access' Directly
 ui gone 'Internet traffic goes through bob'
 through "$A" || die "still through bob"
-ui click 'Share from this device'; ui type Subnet 192.168.10.0/24; ui click 'Share subnet'
+api POST "/organizations/$ORG1/domains" "{\"domain\":\"crm.example.com\",\"node_id\":\"$(api GET "/organizations/$ORG1/nodes" | jq -r '.[] | select(.name == "bob") | .id')\"}" >/dev/null
+site() { on desktop curl -m 5 -fsS http://crm.example.com/cgi-bin/ip | has "$B"; }
+ui see crm.example.com
+if site 2>/dev/null; then die "a site goes through bob without the user's consent"; fi
+ui click 'crm.example.com through bob'
+retry site # bob shares the whole internet, so this site as well
+through "$A" || die "other sites go through bob"
+shot sites
+ui click 'crm.example.com through bob'
+closed() { ! site; }
+retry closed
+ui click 'Share from this device'; ui type 'Subnet or site' 192.168.10.0/24; ui click Share
 ui see 'waits for the administrator'; shot sharing
 ui click Stop; ui gone 'waits for the administrator'
-ui type Subnet 8.8.8.0/24; ui click 'Share subnet'; ui see 'is not a private IPv4 subnet'
+ui type 'Subnet or site' 8.8.8.0/24; ui click Share; ui see 'is not a private IPv4 subnet'
 
 step "the service stops and comes back"
 on desktop systemctl stop sitkad

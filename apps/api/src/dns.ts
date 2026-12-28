@@ -1,3 +1,4 @@
+import { domainToASCII } from 'node:url';
 import type { Db } from './db.js';
 
 const LETTERS: Record<string, string> = {
@@ -9,6 +10,22 @@ const LETTERS: Record<string, string> = {
 /** Turns any name into a DNS label: "Офіс 2" becomes "ofis-2". Empty if nothing is left. */
 export const toLabel = (name: string) => [...name.normalize('NFKC').toLowerCase()].map((c) => LETTERS[c] ?? c).join('')
   .normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '');
+
+/** Returns the domain of a site as DNS writes it, or undefined. */
+export function toDomain(input: string): string | undefined {
+  const domain = domainToASCII(input.trim().replace(/^\*\./, '').replace(/\.$/, '')).toLowerCase();
+  const label = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
+  if (domain.length > 253 || !new RegExp(`^(${label}\\.)+${label}$`).test(domain)) return;
+  // The last one is an address, the other belongs to our own names.
+  if (domain.endsWith('.sitka') || /\.\d+$/.test(domain)) return;
+  return domain;
+}
+
+/** How many nodes of a network can stand in for sites, see 0009_domains.sql. */
+export const DOMAIN_SLOTS = 16;
+
+/** Clients accept only such ranges, see core/internal/inet. */
+export const domainsCidr = (slot: number) => `198.19.${128 + slot * 4}.0/22`;
 
 export interface NameRecord { name: string; ip: string; nodeId: string }
 

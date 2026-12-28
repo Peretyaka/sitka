@@ -150,8 +150,9 @@ services:
         dbus-daemon --system --fork
         /usr/lib/systemd/systemd-resolved &
         exec /sitka/sitkad -insecure-http -debug
-  bob: {<<: *node, hostname: bob, networks: [lan-b], environment: {GATEWAY: 172.31.252.2}, depends_on: [router-b]}
-  carol: {<<: *node, hostname: carol, networks: [lan-c], environment: {GATEWAY: 172.31.253.2}, depends_on: [router-c]}
+  # Only bob and carol know where these sites are.
+  bob: {<<: *node, hostname: bob, extra_hosts: ["sitka.test:172.31.250.10", "crm.example.com:203.0.113.10", "wiki.example.com:172.31.252.50"], networks: [lan-b], environment: {GATEWAY: 172.31.252.2}, depends_on: [router-b]}
+  carol: {<<: *node, hostname: carol, extra_hosts: ["sitka.test:172.31.250.10", "shop.example.com:203.0.113.10"], networks: [lan-c], environment: {GATEWAY: 172.31.253.2}, depends_on: [router-c]}
 # With br_netfilter (Kubernetes turns it on) Docker otherwise drops packets between these networks.
 x-net: &net {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected}}
 networks:

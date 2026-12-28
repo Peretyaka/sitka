@@ -66,6 +66,21 @@ connections come from the server itself.
 
 The configuration on the router does not update itself: add new routes to `AllowedIPs` by hand.
 
+## A site through a server
+
+Some sites let in only the address of an office. To open such a site through a server there, while everything else
+goes as before:
+
+1. In the panel, in **Routes**, add the site, such as `crm.example.com`, through this server. That includes everything
+   below the domain.
+2. On the server: `sitka share NETWORK crm.example.com` (`SITKA_SHARE` in a container). A server that shares the
+   internet needs nothing more. If the site is in a private subnet next to the server, share this subnet too.
+3. On each device: turn the site on in the app, or `sitka use NETWORK crm.example.com`.
+
+HTTPS works with the usual certificate, and the server does not see what is inside. It sees which sites people open.
+If it is not connected, the site does not open. A site often loads parts from other domains; add them too if they
+also check the address.
+
 ## Internet access through a server
 
 1. In the panel, in **Routes**, allow **Internet access** for the server.

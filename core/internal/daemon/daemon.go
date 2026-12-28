@@ -19,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	pb "sitka/gen/sitka/v1"
 	"sitka/internal/client"
@@ -234,11 +235,17 @@ func (d *Daemon) reserveRoutes(l *link, network netip.Prefix, subnets []netip.Pr
 	return out, err
 }
 
-// Share lets a network use a subnet next to this device, or "internet", or stops
-// that. The network's admin must also allow it.
+// Share lets a network use a subnet next to this device, a site through it, or
+// "internet", or stops that. The network's admin must also allow it.
 func (d *Daemon) Share(name, email, subnet string, on bool) error {
 	p := everything
-	if subnet != "internet" {
+	site := ""
+	if subnet != "internet" && !strings.Contains(subnet, "/") && strings.ContainsFunc(subnet, unicode.IsLetter) {
+		var err error
+		if site, err = dns.ParseDomain(subnet); err != nil {
+			return err
+		}
+	} else if subnet != "internet" {
 		var err error
 		p, err = netip.ParsePrefix(subnet)
 		if err != nil || !isRoutable(p.Masked()) {
@@ -253,9 +260,16 @@ func (d *Daemon) Share(name, email, subnet string, on bool) error {
 		return err
 	}
 	d.mu.Lock()
-	l.Share = slices.DeleteFunc(slices.Clone(l.Share), func(q netip.Prefix) bool { return p == q })
-	if on {
-		l.Share = append(l.Share, p)
+	if site != "" {
+		l.ShareSites = slices.DeleteFunc(slices.Clone(l.ShareSites), func(s string) bool { return s == site })
+		if on {
+			l.ShareSites = append(l.ShareSites, site)
+		}
+	} else {
+		l.Share = slices.DeleteFunc(slices.Clone(l.Share), func(q netip.Prefix) bool { return p == q })
+		if on {
+			l.Share = append(l.Share, p)
+		}
 	}
 	err = d.state.save(d.path)
 	d.mu.Unlock()
@@ -599,6 +613,11 @@ type Status struct {
 	// Shared subnets are in use by the network; Offered ones wait for its admin.
 	Shared  []netip.Prefix `json:"shared"`
 	Offered []netip.Prefix `json:"offered"`
+	// Sites are domains that the network offers. SharedSites are reached through this
+	// device; OfferedSites wait for the admin.
+	Sites        []SiteStatus `json:"sites"`
+	SharedSites  []string     `json:"shared_sites"`
+	OfferedSites []string     `json:"offered_sites"`
 	// Exits can carry internet traffic. Exit does so for this host; until it is
 	// ready, the traffic is blocked.
 	Exits     []string `json:"exits"`
@@ -614,6 +633,7 @@ type RouteStatus struct {
 
 func (t *tunnel) status() Status {
 	s := Status{ID: t.link.NetworkID, Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}, Exits: []string{},
+		Sites: []SiteStatus{}, SharedSites: []string{}, OfferedSites: []string{},
 		Routes: []RouteStatus{}, Shared: []netip.Prefix{}, Offered: []netip.Prefix{}}
 	t.d.mu.Lock()
 	exit := t.link.Exit
@@ -632,7 +652,14 @@ func (t *tunnel) status() Status {
 	if err != nil {
 		s.Error = err.Error()
 	}
-	s.Routes, s.Shared, s.Offered = append(s.Routes, t.routes...), append(s.Shared, t.shared...), append(s.Offered, t.offered...)
+	for _, r := range t.routes {
+		if !inet.Sites.Contains(r.Real.Addr()) {
+			s.Routes = append(s.Routes, r)
+		}
+	}
+	s.SharedSites, s.OfferedSites = append(s.SharedSites, t.sharedSites...), append(s.OfferedSites, t.offeredSites...)
+	ready := map[string]bool{} // by node
+	s.Shared, s.Offered = append(s.Shared, t.shared...), append(s.Offered, t.offered...)
 	for _, n := range t.exits {
 		s.Exits = append(s.Exits, n.Name)
 	}
@@ -650,10 +677,15 @@ func (t *tunnel) status() Status {
 			continue
 		}
 		s.ExitReady = s.ExitReady || t.exiting && p.node.Id == exit && p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL
+		ready[p.node.Id] = p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL
 		s.Peers = append(s.Peers, PeerStatus{
 			Name: p.node.Name, User: p.node.UserEmail, IP: mux.Translate(p.ip, t.real, t.local), Online: p.node.Online,
 			Path: p.conn.Path(), Connected: p.conn.Path() != "" && time.Since(st.Handshake) < handshakeTTL, Rx: st.Rx, Tx: st.Tx,
 		})
+	}
+	for _, o := range t.sites {
+		used := slices.ContainsFunc(t.lookups, func(l dns.Site) bool { return l.Domain == o.domain })
+		s.Sites = append(s.Sites, SiteStatus{o.domain, o.node, used, ready[o.id]})
 	}
 	for _, v := range t.behind {
 		g := t.peers[v.gateway]

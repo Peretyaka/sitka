@@ -36,7 +36,7 @@ and use all their networks together, even if they have the same addresses.
 - **Sign-in** with a password or SSO: Authentik, Keycloak, Google, GitLab, Entra ID, any other OpenID
   Connect provider, and GitHub. Two-factor codes are mandatory for administrators.
 - **Users, groups and networks** in an admin panel, which can be hidden behind the VPN itself.
-- **Subnets, names and internet access** through chosen devices.
+- **Subnets, names, single sites or all internet access** through chosen devices.
 - **Routers with plain WireGuard**, where Sitka cannot be installed.
 - **Docker Compose or Helm**, with the bundled PostgreSQL or your own.
 

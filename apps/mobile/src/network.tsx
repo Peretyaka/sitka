@@ -63,6 +63,23 @@ function Details({ status: st, onChange }: { status: Status; onChange: () => Pro
       {st.routes.map((r) => (
         <Text key={r.real} style={s.muted}>Subnet {r.real} through {r.via}{r.local !== r.real && `, shown as ${r.local}`}</Text>
       ))}
+      {st.sites.length > 0 && (
+        <View style={[s.line, { gap: 8 }]}>
+          <Text style={s.h2}>Sites</Text>
+          <Text style={s.muted}>The network offers to open these sites through its devices. They then see which sites you open.</Text>
+          {st.sites.map((x) => (
+            <View key={x.domain} style={s.row}>
+              <View style={s.grow}>
+                <Text style={s.text}>{x.domain}</Text>
+                <Text style={s.muted}>through {x.via}{x.used && !x.ready && ', which is not connected: the site does not open'}</Text>
+              </View>
+              <Switch accessibilityLabel={`Open ${x.domain} through ${x.via}`} value={x.used} disabled={busy}
+                onValueChange={() => run(() => call(x.used ? 'unuse' : 'use', { network: st.id, email: st.email, site: x.domain }).finally(onChange))}
+                trackColor={{ true: c.accent, false: c.line }} thumbColor="#fff" />
+            </View>
+          ))}
+        </View>
+      )}
       {exits.length > 0 && (
         <View style={[s.line, { gap: 8 }]}>
           <Text style={s.h2}>Internet access</Text>

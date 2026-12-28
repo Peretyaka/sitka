@@ -26,6 +26,11 @@ var peerAddr = netip.MustParseAddr("10.7.0.2")
 
 // newPeer returns the network stack of a peer, connected to a share.
 func newPeer(t *testing.T) *stack.Stack {
+	peer, _ := newPeerOf(t)
+	return peer
+}
+
+func newPeerOf(t *testing.T) (*stack.Stack, *Share) {
 	peer := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{gip.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
@@ -46,7 +51,7 @@ func newPeer(t *testing.T) *stack.Stack {
 		}
 	}()
 	t.Cleanup(func() { s.Close(); peer.Close() })
-	return peer
+	return peer, s
 }
 
 // hostIP returns an address of this host that is not loopback: the stack rightly

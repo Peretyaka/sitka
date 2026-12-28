@@ -208,6 +208,25 @@ called `laptop-bob.office`, so that nobody can take the name of a server for the
   ports in the system. It answers only about its own domains, everything else goes to the usual DNS.
 - Linux needs systemd-resolved. Without it networks work, but only by address.
 
+### Sites
+
+An administrator offers a domain through a node, the owner of the node allows it (`sitka share NETWORK crm.example.com`),
+and each person turns it on (`sitka use`). Otherwise an administrator could quietly collect which sites people open.
+
+- Each such node has a range `198.19.128.0/22`, `198.19.132.0/22` and so on, at most 16 in a network. Clients accept
+  only these ranges and treat them as subnets, so they are replaced too if they collide.
+- The client asks the name server of the node, the first address of its range, about the domain. The node gives an
+  address of the range that stands for the name. It resolves the name itself when a connection comes, so changes
+  of the site's addresses do not matter. The site sees the address of the node.
+- Answers of a node are accepted only from its range. If it is silent, the lookup fails: the site does not open directly.
+- A name that points to a private address works only if the owner shares that subnet. Otherwise whoever controls the
+  domain could lead people into the network of the node.
+- The most specific domain wins. In two networks the last choice of the user does. A domain with a server of Sitka in it
+  cannot be used, or the network would depend on itself.
+- The node keeps names in memory. After its restart a program may have to look the name up again.
+- Browsers with their own encrypted DNS, "Private DNS" of Android with a chosen provider, and programs that use
+  addresses go past it.
+
 ### Internet access
 
 An administrator allows a node, its owner agrees (`sitka share NETWORK internet`), and a user turns it on for their
@@ -228,7 +247,7 @@ device (`sitka exit`), one node at a time. Windows cannot use it yet, but can of
 ## Roadmap
 
 Done: the server, the daemon, CLI and app for Linux and Windows, the Android app, direct connections and relay, SSO and the admin panel, routes, names,
-routers, internet access, Compose and Helm.
+sites, routers, internet access, Compose and Helm.
 
 Next, in this order:
 

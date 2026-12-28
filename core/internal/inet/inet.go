@@ -23,3 +23,9 @@ func Public(a netip.Addr) bool {
 	return a.Is4() && a.IsGlobalUnicast() && !a.IsPrivate() &&
 		!slices.ContainsFunc(special, func(p netip.Prefix) bool { return p.Contains(a) })
 }
+
+// Sites holds the addresses with which devices stand in for sites that are reached
+// through them. Every such device of a network has a range of SitesBits.
+var Sites = netip.MustParsePrefix("198.19.128.0/18")
+
+const SitesBits = 22

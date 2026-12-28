@@ -39,7 +39,12 @@ type Node struct {
 	// The UDP port where this node accepts such devices. 0: not a gateway.
 	GatewayPort uint32 `protobuf:"varint,9,opt,name=gateway_port,json=gatewayPort,proto3" json:"gateway_port,omitempty"`
 	// An admin has allowed internet access through this node.
-	Exit          bool `protobuf:"varint,10,opt,name=exit,proto3" json:"exit,omitempty"`
+	Exit bool `protobuf:"varint,10,opt,name=exit,proto3" json:"exit,omitempty"`
+	// Sites that people may reach through this node, with their subdomains.
+	Domains []string `protobuf:"bytes,11,rep,name=domains,proto3" json:"domains,omitempty"`
+	// Addresses with which this node stands in for such sites. The first one is its
+	// name server. Empty if there are no domains.
+	DomainsCidr   string `protobuf:"bytes,12,opt,name=domains_cidr,json=domainsCidr,proto3" json:"domains_cidr,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -142,6 +147,20 @@ func (x *Node) GetExit() bool {
 		return x.Exit
 	}
 	return false
+}
+
+func (x *Node) GetDomains() []string {
+	if x != nil {
+		return x.Domains
+	}
+	return nil
+}
+
+func (x *Node) GetDomainsCidr() string {
+	if x != nil {
+		return x.DomainsCidr
+	}
+	return ""
 }
 
 type DnsRecord struct {
@@ -1016,7 +1035,7 @@ var File_sitka_v1_coordinator_proto protoreflect.FileDescriptor
 
 const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\n" +
-	"\x1asitka/v1/coordinator.proto\x12\bsitka.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x87\x02\n" +
+	"\x1asitka/v1/coordinator.proto\x12\bsitka.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc4\x02\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -1030,7 +1049,9 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\x0fgateway_node_id\x18\b \x01(\tR\rgatewayNodeId\x12!\n" +
 	"\fgateway_port\x18\t \x01(\rR\vgatewayPort\x12\x12\n" +
 	"\x04exit\x18\n" +
-	" \x01(\bR\x04exit\"H\n" +
+	" \x01(\bR\x04exit\x12\x18\n" +
+	"\adomains\x18\v \x03(\tR\adomains\x12!\n" +
+	"\fdomains_cidr\x18\f \x01(\tR\vdomainsCidr\"H\n" +
 	"\tDnsRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x17\n" +

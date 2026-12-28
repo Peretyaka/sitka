@@ -6,6 +6,7 @@ export interface Network { id: string; name: string; cidr: string; isolated: boo
 export interface Device { id: string; name: string; ip: string; network: string; user: string | null; key: string | null; endpoint: string | null; gateway: string | null; exit: boolean; dns_name: string | null; created_at: string; has_access: boolean }
 export interface EnrollmentKey { id: string; name: string; network: string; reusable: boolean; used_at: string | null; expires_at: string }
 export interface Route { id: string; cidr: string; node: string; network: string }
+export interface Site { id: string; domain: string; node: string; network: string }
 export interface DnsRecord { id: string; name: string; ip: string; network: string }
 export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
 export interface PlatformUser {

@@ -259,6 +259,26 @@ test('routes, gateways and isolation', async () => {
   assert.deepEqual(named.records.map((r) => r.name), ['git', 'server', 'gate', 'router', 'second', 'git-root', 'server-root', 'server-root-2']);
   await call(adm, root, 'DELETE', `${org}/network-users/${net}/${me.id}`);
 
+  const site = (node_id: string, domain: string, want?: number) => call(adm, root, 'POST', `${org}/domains`, { node_id, domain }, want);
+  const { id: siteId } = await site(server, ' *.CRM.example.com. ');
+  await site(server, 'bücher.example');
+  await site(gate, 'crm.example.com', 409);
+  await site(router.id, 'example.org', 409);
+  for (const domain of ['com', '10.0.0.1', 'git.office.sitka', 'a b.com', 'https://example.com', '-a.com', '']) await site(gate, domain, 400);
+  await site(key(), 'example.org', 400);
+  await site(gate, 'example.com');
+  const led = async () => (await nodes()).nodes.filter((n) => n.domainsCidr).map((n) => [n.name, n.domains, n.domainsCidr]);
+  assert.deepEqual(await led(), [
+    ['server', ['crm.example.com', 'xn--bcher-kva.example'], '198.19.128.0/22'], ['gate', ['example.com'], '198.19.132.0/22'],
+  ]);
+  const sites = await call(adm, root, 'GET', `${org}/domains`);
+  assert.deepEqual(sites.map((s: { domain: string; node: string }) => [s.domain, s.node]), [
+    ['crm.example.com', 'server'], ['example.com', 'gate'], ['xn--bcher-kva.example', 'server'],
+  ]);
+  for (const s of sites) if (s.node === 'server') await call(adm, root, 'DELETE', `${org}/domains/${s.id}`);
+  await call(adm, root, 'DELETE', `${org}/domains/${siteId}`, undefined, 404);
+  assert.deepEqual(await led(), [['gate', ['example.com'], '198.19.132.0/22']]);
+
   await call(adm, root, 'DELETE', `${org}/routes/${routeId}`);
   await call(adm, root, 'DELETE', `${org}/nodes/${gate}`); // takes its devices and their routes along
   assert.deepEqual((await nodes()).nodes.map((n) => [n.name, n.routes]), [['server', []]]);

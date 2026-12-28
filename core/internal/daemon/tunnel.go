@@ -81,9 +81,14 @@ type tunnel struct {
 	shared  []netip.Prefix
 	offered []netip.Prefix
 	zone    *dns.Zone
-	exits   []*pb.Node // may carry internet traffic
-	exiting bool       // one of them does so for this host
-	gives   bool       // this device does so for others
+	sites   []offer    // all that the network offers
+	lookups []dns.Site // those in use
+	// Sites that this device leads to, and those its owner allows in vain.
+	sharedSites  []string
+	offeredSites []string
+	exits        []*pb.Node // may carry internet traffic
+	exiting      bool       // one of them does so for this host
+	gives        bool       // this device does so for others
 }
 
 func (t *tunnel) run(ctx context.Context) {
@@ -233,6 +238,7 @@ func (t *tunnel) disconnect() {
 	port, bind, dev, local, routes := t.port, t.bind, t.dev, t.local, t.routes
 	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice, t.zone = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	t.exits, t.exiting, t.gives = nil, false, false
+	t.sites, t.lookups, t.sharedSites, t.offeredSites = nil, nil, nil, nil
 	t.mu.Unlock()
 	if dev == nil {
 		return
@@ -365,7 +371,7 @@ func (t *tunnel) removePeer(key string) error {
 // applyRoutes makes subnets of other nodes reachable and serves our own.
 func (t *tunnel) applyRoutes(v *view, exiting bool) error {
 	t.d.mu.Lock()
-	allowed := slices.Clone(t.link.Share)
+	allowed, allowedSites := slices.Clone(t.link.Share), slices.Clone(t.link.ShareSites)
 	t.d.mu.Unlock()
 	var shared []netip.Prefix
 	// Sharing the internet does not include subnets, or the other way round.
@@ -375,6 +381,7 @@ func (t *tunnel) applyRoutes(v *view, exiting bool) error {
 	if gives {
 		offered = slices.DeleteFunc(offered, internet)
 	}
+	sharedSites, offeredSites := split(v.asked, allowedSites, slices.ContainsFunc(allowed, internet))
 	allowed = slices.DeleteFunc(allowed, internet)
 	for _, r := range v.own {
 		if slices.ContainsFunc(allowed, func(a netip.Prefix) bool { return a.Bits() <= r.Bits() && a.Contains(r.Addr()) }) {
@@ -382,11 +389,20 @@ func (t *tunnel) applyRoutes(v *view, exiting bool) error {
 			offered = slices.DeleteFunc(offered, func(p netip.Prefix) bool { return !internet(p) && p.Overlaps(r) })
 		}
 	}
-	remote, problems := t.d.reserveRoutes(t.link, t.local, slices.SortedFunc(maps.Keys(v.via), netip.Prefix.Compare))
-	if (gives || len(shared) > 0) && t.share == nil {
+	sites, ranges, siteProblems := t.used(v.sites)
+	remote, problems := t.d.reserveRoutes(t.link, t.local, append(slices.SortedFunc(maps.Keys(v.via), netip.Prefix.Compare), ranges...))
+	problems = errors.Join(problems, siteProblems)
+	if (gives || len(shared) > 0 || len(sharedSites) > 0) && t.share == nil {
 		t.share = share.New(mtu, t.port.Send)
 	}
-	routes := mux.Routes{Remote: remote, Transit: v.transit, Shared: shared, Exit: gives, Default: exiting}
+	served := slices.Clone(shared)
+	if len(sharedSites) > 0 {
+		served = append(served, v.cidr)
+	}
+	if t.share != nil {
+		t.share.SetSites(share.Sites{Range: v.cidr, Domains: sharedSites, Private: allowed})
+	}
+	routes := mux.Routes{Remote: remote, Transit: v.transit, Shared: served, Exit: gives, Default: exiting}
 	if t.share != nil {
 		routes.Deliver = t.share.Deliver
 	}
@@ -413,6 +429,7 @@ func (t *tunnel) applyRoutes(v *view, exiting bool) error {
 	t.mu.Lock()
 	t.routes, t.shared, t.offered = now, shared, offered
 	t.exits, t.exiting, t.gives = v.exits, exiting, gives
+	t.sites, t.lookups, t.sharedSites, t.offeredSites = v.sites, lookups(sites, remote), sharedSites, offeredSites
 	t.mu.Unlock()
 	return problems
 }
