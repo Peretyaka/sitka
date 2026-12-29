@@ -115,6 +115,7 @@ if site 2>/dev/null; then die "a site goes through bob without the user's consen
 ui click 'crm.example.com through bob'
 retry site # bob shares the whole internet, so this site as well
 through "$A" || die "other sites go through bob"
+ui on 'crm.example.com through bob' # the window learns it a moment later; an early click would turn it on again
 shot sites
 ui click 'crm.example.com through bob'
 closed() { ! site; }

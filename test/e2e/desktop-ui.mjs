@@ -1,5 +1,5 @@
 // Drives the window through WebDriver, one action per run:
-//   start | stop | see TEXT | gone TEXT | click NAME | type FIELD VALUE | choose LABEL OPTION
+//   start | stop | see TEXT | gone TEXT | click NAME | on NAME | type FIELD VALUE | choose LABEL OPTION
 import { readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -42,6 +42,7 @@ switch (action) {
   case 'see': await until(a, async () => (await text()).includes(a)); break;
   case 'gone': await until(`end of ${a}`, async () => !(await text()).includes(a)); break;
   case 'click': await wd('POST', `${session()}/element/${id(await find(a))}/click`, {}); break;
+  case 'on': await until(`${a} turned on`, async () => run('return arguments[0].checked', await find(a))); break;
   case 'type': await wd('POST', `${session()}/element/${id(await find(a))}/value`, { text: b }); break;
   case 'choose': {
     const option = await run('return [...arguments[0].options].find((o) => o.text === arguments[1])', await find(a), b);
