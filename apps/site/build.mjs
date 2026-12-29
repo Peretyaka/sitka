@@ -51,7 +51,9 @@ function html(p) {
       },
       link({ href, tokens }) { return `<a href="${esc(link(href, p, '/'))}">${this.parser.parseInline(tokens)}</a>`; },
       table(token) {
-        const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag}>`).join('')}</tr>`;
+        // On a phone each row becomes a block; with more than two columns the cells then carry their headings.
+        const label = (i, tag) => (tag === 'td' && i > 0 && token.header.length > 2 ? ` data-label="${esc(plain(token.header[i].text))}"` : '');
+        const row = (cells, tag) => `<tr>${cells.map((c, i) => `<${tag}${label(i, tag)}>${this.parser.parseInline(c.tokens)}</${tag}>`).join('')}</tr>`;
         return `<div class="table" tabindex="0"><table><thead>${row(token.header, 'th')}</thead><tbody>${token.rows.map((r) => row(r, 'td')).join('')}</tbody></table></div>\n`;
       },
       code({ text }) { return `<pre tabindex="0"><code>${esc(text)}</code></pre>\n`; },
