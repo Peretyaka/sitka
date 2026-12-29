@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/Peretyaka/sitka/actions/workflows/ci.yml"><img src="https://github.com/Peretyaka/sitka/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59a00" alt="MIT license"></a>
-  · <a href="README.uk.md">Українською</a>
+  · <a href="https://usesitka.com">usesitka.com</a> · <a href="https://usesitka.com/docs/">Documentation</a> · <a href="README.uk.md">Українською</a>
 </p>
 
 ![The app: networks of two accounts connected at once](docs/images/app.png)

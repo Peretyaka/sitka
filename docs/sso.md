@@ -1,0 +1,50 @@
+# Single sign-on
+
+People can sign in through Authentik, Keycloak, Google, GitLab, Microsoft Entra ID, any other OpenID Connect provider,
+and GitHub. SAML and SCIM are not supported.
+
+## Add a service
+
+Only a platform administrator can do it.
+
+1. In the panel open **Sign-in services**. The page shows the redirect addresses, which look like
+   `https://vpn.example.com/v1/sso/callback`.
+2. Register an application (a web application with a secret) with the service and allow all these addresses there.
+3. Choose the service in the panel and enter the issuer, the client ID and the client secret. Sitka checks the issuer at once.
+4. Add people in **Members** by the email they have in that service. Accounts are not created automatically.
+
+| Service | Issuer |
+|---|---|
+| Google | `https://accounts.google.com` |
+| GitHub | `https://github.com`, or the address of your GitHub Enterprise Server |
+| GitLab | `https://gitlab.com`, or the address of your GitLab |
+| Authentik | `https://AUTHENTIK/application/o/APPLICATION/` |
+| Keycloak | `https://KEYCLOAK/realms/REALM` |
+| Entra ID | `https://login.microsoftonline.com/TENANT-ID/v2.0` |
+
+The application needs the scopes `openid email profile`; for GitHub it is an OAuth app.
+
+## Unverified addresses
+
+The first sign-in finds the account by email, so Sitka accepts only addresses that the service has confirmed. Authentik
+by default, and Entra ID, do not say that an address is confirmed, and people see that their email is not accepted.
+**Trust unverified addresses** solves it. Turn it on only if people cannot change their own address in that service,
+otherwise somebody could enter the address of a colleague and get their account.
+
+Later sign-ins use the permanent identifier in the service, so a changed email does not matter.
+
+## The admin panel through SSO
+
+Set `ADMIN_URL` to all addresses where you open the panel, for example
+`http://localhost:8421,http://10.255.0.1`, and allow the redirect addresses for them too. The panel still asks for a
+two-factor code of Sitka.
+
+## Messages
+
+| Message | What to do |
+|---|---|
+| There is no account for your email address | Add the person in **Members** with exactly this email |
+| Your account is linked to a different identity | The person signed in before with another account of the same service. They should use that one |
+| The sign-in service refused or did not answer | See `docker compose logs api-public`: most often a wrong secret or a redirect address that is not allowed |
+| This account does not manage any organization | The person is a `member` and cannot open the panel |
+| This sign-in has expired | Start again: there are 10 minutes for it |
