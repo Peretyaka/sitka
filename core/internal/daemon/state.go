@@ -25,6 +25,10 @@ type link struct {
 	Routes map[netip.Prefix]netip.Prefix `json:"routes,omitempty"`
 	// Subnets next to this device that its owner lets the network use.
 	Share []netip.Prefix `json:"share,omitempty"`
+	// Domains next to this device or on the internet that its owner lets the network use.
+	ShareSites []string `json:"share_sites,omitempty"`
+	// Domains that the user of this device wants to reach through the network.
+	Sites []string `json:"sites,omitempty"`
 	// The node that carries internet traffic of this host; set in one link at most.
 	Exit     string `json:"exit,omitempty"`
 	ExitName string `json:"exit_name,omitempty"`

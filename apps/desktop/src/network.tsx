@@ -52,7 +52,7 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
   const { busy, error, run } = useAction();
   const network = { network: s.id, email: s.email };
   const change = (action: () => Promise<unknown>) => run(() => action().finally(onChange));
-  const shared = [...s.shared.map((net) => ({ net, used: true })), ...s.offered.map((net) => ({ net, used: false }))];
+  const shared = [...[...s.shared, ...s.shared_sites].map((net) => ({ net, used: true })), ...[...s.offered, ...s.offered_sites].map((net) => ({ net, used: false }))];
   const exits = exitsOf(s);
   return (
     <div className="details">
@@ -80,6 +80,18 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
           {s.routes.map((r) => <p key={r.real}><code>{r.real}</code> through {r.via}{r.local !== r.real && <>, shown as <code>{r.local}</code></>}</p>)}
         </>
       )}
+      {s.sites.length > 0 && (
+        <>
+          <h3>Sites</h3>
+          <p className="muted">The network offers to open these sites through its devices. They then see which sites you open.</p>
+          {s.sites.map((x) => (
+            <label key={x.domain} className="check">
+              <input type="checkbox" checked={x.used} disabled={busy} onChange={() => change(() => call(x.used ? 'unuse' : 'use', { ...network, site: x.domain }))} />
+              <span>{x.domain} <span className="muted">through {x.via}{x.used && !x.ready && ', which is not connected: the site does not open'}</span></span>
+            </label>
+          ))}
+        </>
+      )}
       {exits.length > 0 && (
         <label className="exit">Internet access
           <select value={s.exit ?? ''} disabled={busy}
@@ -91,7 +103,7 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
       )}
       <details className="sharing">
         <summary>Share from this device</summary>
-        <p className="muted">Lets this network use a subnet next to this device, or its internet access. An administrator must allow it as well.</p>
+        <p className="muted">Lets this network use a subnet next to this device, a site through it, or its internet access. An administrator must allow it as well.</p>
         {shared.map(({ net, used }) => (
           <div key={net} className="row">
             <span>{net === INTERNET ? 'Internet access' : <code>{net}</code>} <span className="muted">{used ? 'in use' : 'waits for the administrator'}</span></span>
@@ -99,8 +111,8 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
           </div>
         ))}
         <Form className="row" onSubmit={({ subnet }) => change(() => call('share', { ...network, subnet: subnet?.trim() }))}>
-          <input name="subnet" aria-label="Subnet" placeholder="192.168.10.0/24" required spellCheck={false} />
-          <button disabled={busy}>Share subnet</button>
+          <input name="subnet" aria-label="Subnet or site" placeholder="192.168.10.0/24 or crm.example.com" required spellCheck={false} />
+          <button disabled={busy}>Share</button>
         </Form>
         {!shared.some((x) => x.net === INTERNET) && (
           <button disabled={busy} onClick={() => change(() => call('share', { ...network, subnet: 'internet' }))}>Share internet access</button>

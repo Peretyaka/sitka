@@ -7,6 +7,7 @@ import { allocateIp, lockNetwork } from './allocate.js';
 import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, type User } from './auth.js';
 import { DB, type Db } from './db.js';
+import { DOMAIN_SLOTS, toDomain } from './dns.js';
 import { Validate } from './http.js';
 import { isPrivate, overlaps, parseCidr } from './ip.js';
 import { managerRole } from './roles.js';
@@ -20,6 +21,15 @@ const routeInput = z.object({
     // Clients refuse anything else: a network must not take over addresses on the internet.
     if (cidr && isPrivate(cidr)) return cidr;
     ctx.addIssue({ code: 'custom', message: 'must be a private IPv4 subnet, such as 192.168.10.0/24' });
+    return z.NEVER;
+  }),
+});
+const domainInput = z.object({
+  node_id: z.uuid(),
+  domain: z.string().transform((value, ctx) => {
+    const domain = toDomain(value);
+    if (domain) return domain;
+    ctx.addIssue({ code: 'custom', message: 'must be a domain, such as crm.example.com' });
     return z.NEVER;
   }),
 });
@@ -107,6 +117,46 @@ export class RoutingController {
       await audit(tx, user, org, 'route.delete', row);
     });
     return {};
+  }
+
+  @Get('domains') async domains(@CurrentUser() user: User, @Param('org') org: string) {
+    await managerRole(this.db, user, org);
+    return this.db.selectFrom('network_domains').innerJoin('nodes', 'nodes.id', 'node_id').innerJoin('networks', 'networks.id', 'nodes.network_id')
+      .select(['network_domains.id', 'network_domains.domain', 'nodes.name as node', 'networks.name as network'])
+      .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('network_domains.domain').execute();
+  }
+
+  /** Offers people a way to a site through a device. Its owner and each person must agree. */
+  @Post('domains')
+  addDomain(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(domainInput)) input: z.infer<typeof domainInput>) {
+    return this.onNode(user, org, input.node_id, async (tx, node, network) => {
+      if (node.gateway_id) throw new ConflictException('only a device with Sitka can lead to sites');
+      const others = await tx.selectFrom('nodes').select(['id', 'domains_slot']).where('network_id', '=', network.id).where('domains_slot', 'is not', null).execute();
+      if (!others.some((n) => n.id === node.id)) {
+        const slot = Array.from({ length: DOMAIN_SLOTS }, (_, i) => i).find((i) => !others.some((n) => n.domains_slot === i));
+        if (slot === undefined) throw new ConflictException(`at most ${DOMAIN_SLOTS} devices of a network can lead to sites`);
+        await tx.updateTable('nodes').set({ domains_slot: slot }).where('id', '=', node.id).execute();
+      }
+      const { id } = await tx.insertInto('network_domains').values({ network_id: network.id, ...input }).returning('id').executeTakeFirstOrThrow();
+      await audit(tx, user, org, 'domain.create', { id, node: node.name, ...input });
+      return { id };
+    });
+  }
+
+  @Delete('domains/:id')
+  async removeDomain(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
+    await managerRole(this.db, user, org);
+    const found = await this.db.selectFrom('network_domains').select('node_id').where('id', '=', id).executeTakeFirst();
+    if (!found) throw new NotFoundException('not found');
+    return this.onNode(user, org, found.node_id, async (tx, node) => {
+      const row = await tx.deleteFrom('network_domains').where('id', '=', id).returning(['id', 'domain']).executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      if (!await tx.selectFrom('network_domains').select('id').where('node_id', '=', node.id).executeTakeFirst()) {
+        await tx.updateTable('nodes').set({ domains_slot: null }).where('id', '=', node.id).execute();
+      }
+      await audit(tx, user, org, 'domain.delete', { ...row, node: node.name });
+      return {};
+    });
   }
 
   @Get('dns-records') async records(@CurrentUser() user: User, @Param('org') org: string) {

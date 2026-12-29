@@ -31,7 +31,7 @@ delete it. You can remove your devices yourself on the page `/account/` of the s
 Traffic between devices is encrypted with WireGuard from one device to the other. If they cannot connect
 directly, the server passes the encrypted traffic on and cannot read it. Only traffic to your networks goes
 through the VPN. If you choose a device for internet access, your internet traffic goes through that device,
-which can see it as an internet provider would. The same is true for devices that lead to a subnet.
+which can see it as an internet provider would. The same is true for devices that lead to a subnet or to a site.
 
 Members of a network see the names, owners and addresses of its devices and whether they are online.
 

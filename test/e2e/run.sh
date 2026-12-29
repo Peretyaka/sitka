@@ -127,12 +127,48 @@ on alice ping -c1 -W2 "$MIK" >/dev/null || die "isolation cut a router"
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":false}' >/dev/null
 retry on alice wget -T 2 -qO- http://172.31.252.50/name
 
-step "internet through bob"
+step "sites through bob and carol"
 seen() { on "$1" wget -T 3 -qO- http://203.0.113.10/cgi-bin/ip | grep -oE '[0-9]+(\.[0-9]+){3}'; } # the address that a website sees
 wan() { on "$1" ip -4 -o addr show | grep -o '172\.31\.250\.[0-9]*' | head -1; }
 through() { [ "$(seen alice)" = "$1" ]; }
 A=$(wan router-a) B=$(wan router-b)
 through "$A" || die "the website sees $(seen alice), not $A"
+C=$(wan router-c)
+site() { api POST "/organizations/$1/domains" "{\"node_id\":\"$2\",\"domain\":\"$3\"}" >/dev/null; }
+CAROL=$(api GET "/organizations/$ORG2/nodes" | jq -r '.[] | select(.name == "carol") | .id')
+site "$ORG1" "$(node_id bob)" crm.example.com; site "$ORG1" "$(node_id bob)" wiki.example.com; site "$ORG2" "$CAROL" example.com
+if site "$ORG1" "$(node_id mikrotik)" example.org 2>/dev/null; then die "a router leads to sites"; fi
+offers() { sitka alice status | has "crm.example.com can open through bob"; }
+retry offers
+refused crm.example.com REFUSED || die "a site goes through bob without the user's consent"
+sitka alice use first/office all; sitka alice use second/office example.com
+# bob has not agreed. nslookup does not show SERVFAIL that comes late, but there must be no address.
+closed_site() { ! refused crm.example.com REFUSED && [ -z "$(resolve alice crm.example.com)" ]; }
+retry closed_site
+sitka bob share first/office crm.example.com; sitka bob share first/office wiki.example.com; sitka carol share office example.com
+at() { [ "$(on alice wget -T 3 -qO- "http://$(resolve alice "$1")/cgi-bin/ip" | grep -oE '[0-9]+(\.[0-9]+){3}')" = "$2" ]; }
+retry at crm.example.com "$B"
+retry at shop.example.com "$C"
+resolve alice shop.example.com | has '^198\.19\.[0-9]\.' || die "the second range was not moved"
+[ "$(on alice wget -T 5 -qO- "http://$(resolve alice wiki.example.com)/name")" = printer ] || die "a site in the shared subnet"
+on alice ping -c1 -W2 "$(resolve alice crm.example.com)" >/dev/null || die "ping of a site"
+through "$A" || die "other traffic goes through bob"
+sitka alice status | grep 'crm.example.com opens through bob' || die "status of sites"
+sitka bob status | has 'this device leads to crm.example.com' || die "status of the device that leads to sites"
+if sitka alice use first/office example.org 2>/dev/null; then die "a site that nobody offers"; fi
+sitka laptop up office; sitka laptop use office crm.example.com
+in_programs() { lookup crm.example.com | has '^198\.19\.'; }
+retry in_programs
+[ "$(on laptop bash -c 'exec 3<>/dev/tcp/crm.example.com/80; printf "GET /cgi-bin/ip HTTP/1.0\r\n\r\n" >&3; cat <&3' | grep -oE '172(\.[0-9]+){3}')" = "$B" ] || die "a site in programs"
+sitka laptop unuse office all
+on laptop resolvectl domain sitka0 | has crm.example.com && die "the site is left"
+sitka laptop down office
+dc restart -t 3 alice 2>/dev/null
+retry at crm.example.com "$B"
+sitka alice unuse first/office all; sitka alice unuse second/office all
+refused crm.example.com REFUSED || die "the site does not open directly again"
+
+step "internet through bob"
 if sitka alice exit first/office bob 2>/dev/null; then die "an exit without the administrator's permission"; fi
 api PUT "/organizations/$ORG1/nodes/$(node_id bob)/exit" '{"exit":true}' >/dev/null
 offered() { sitka alice status | has 'internet access is possible through bob'; }

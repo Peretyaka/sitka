@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"sitka/internal/inet"
 )
 
 const (
@@ -81,7 +83,8 @@ func Remember(addresses map[string]netip.Addr, changed func(map[string]netip.Add
 func learn(host string, a netip.Addr) {
 	mu.Lock()
 	defer mu.Unlock()
-	if a = a.Unmap(); known[host] == a {
+	// An address that stands for a site works only while its network does.
+	if a = a.Unmap(); known[host] == a || inet.Sites.Contains(a) {
 		return
 	}
 	known[host] = a

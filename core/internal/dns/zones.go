@@ -121,6 +121,17 @@ func hasEDNS(p *dnsmessage.Parser) bool {
 
 // Answer returns the response to a query, or nil if it is not a valid one.
 func (r *Resolver) Answer(query []byte) []byte {
+	q, ok := Question(query)
+	if !ok {
+		return nil
+	}
+	addr, code := r.lookup(q.Name.String())
+	return Respond(query, code, addr)
+}
+
+// Respond builds the response to a query. The address, if any, goes only to those
+// who ask about addresses.
+func Respond(query []byte, code dnsmessage.RCode, addr netip.Addr) []byte {
 	var p dnsmessage.Parser
 	h, err := p.Start(query)
 	if err != nil || h.Response || h.OpCode != 0 {
@@ -130,7 +141,6 @@ func (r *Resolver) Answer(query []byte) []byte {
 	if err != nil {
 		return nil
 	}
-	addr, code := r.lookup(q.Name.String())
 	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{
 		ID: h.ID, Response: true, Authoritative: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true, RCode: code,
 	})

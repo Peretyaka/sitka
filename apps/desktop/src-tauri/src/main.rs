@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 /// What the window may ask sitkad for.
-const CALLS: [&str; 12] = [
+const CALLS: [&str; 14] = [
     "accounts",
     "networks",
     "status",
@@ -20,6 +20,8 @@ const CALLS: [&str; 12] = [
     "down",
     "share",
     "unshare",
+    "use",
+    "unuse",
     "exit",
 ];
 

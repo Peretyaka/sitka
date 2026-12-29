@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/sys/windows/registry"
 
 	"sitka/internal/dns"
@@ -69,7 +70,20 @@ func TestWindowsInterface(t *testing.T) {
 	if err := d.iface.addRoute(netip.Addr{}, netip.PrefixFrom(dns.Address, 32)); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.iface.setDNS(dns.Address, []string{"office", "sitka"}); err != nil {
+	// A site that opens through a device, which answers with an address of its own.
+	sites := netip.MustParsePrefix("198.19.128.0/22")
+	d.dns.SetSites([]dns.Site{{Domain: "crm.example.com", Real: sites, Local: sites, Ask: func(context.Context, string) (net.Conn, error) {
+		here, there := net.Pipe()
+		go func() {
+			defer there.Close()
+			b := make([]byte, 1024)
+			if n, err := there.Read(b); err == nil {
+				there.Write(dns.Respond(b[:n], dnsmessage.RCodeSuccess, netip.MustParseAddr("198.19.128.9")))
+			}
+		}()
+		return here, nil
+	}}})
+	if err := d.iface.setDNS(dns.Address, []string{"crm.example.com", "office", "sitka"}); err != nil {
 		t.Fatal(err)
 	}
 	var found []string
@@ -84,6 +98,11 @@ func TestWindowsInterface(t *testing.T) {
 	}
 	if !slices.Equal(found, []string{"10.77.0.1"}) {
 		t.Errorf("git.office is %v, %v", found, err)
+	}
+	for _, name := range []string{"crm.example.com", "files.crm.example.com"} {
+		if found, err := net.LookupHost(name); !slices.Equal(found, []string{"198.19.128.9"}) {
+			t.Errorf("%s is %v, %v", name, found, err)
+		}
 	}
 	if _, err := net.LookupHost("github.com"); err != nil {
 		t.Errorf("names of the internet: %v", err)

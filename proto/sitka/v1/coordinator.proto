@@ -41,6 +41,11 @@ message Node {
   uint32 gateway_port = 9;
   // An admin has allowed internet access through this node.
   bool exit = 10;
+  // Sites that people may reach through this node, with their subdomains.
+  repeated string domains = 11;
+  // Addresses with which this node stands in for such sites. The first one is its
+  // name server. Empty if there are no domains.
+  string domains_cidr = 12;
 }
 
 message DnsRecord {

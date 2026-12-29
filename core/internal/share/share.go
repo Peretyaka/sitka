@@ -34,6 +34,7 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 
 	"sitka/internal/direct"
+	"sitka/internal/dns"
 	"sitka/internal/inet"
 )
 
@@ -56,6 +57,7 @@ type Share struct {
 	reply  func([]byte)
 	udp    chan struct{} // limits of simultaneous work
 	pings  chan struct{}
+	sites  sites
 }
 
 // New starts a share. reply sends an IPv4 packet back to a peer; it must not keep
@@ -138,17 +140,18 @@ func near(a netip.Addr) bool {
 }
 
 func (s *Share) tcp(r *tcp.ForwarderRequest) {
-	to, err := target(r.ID().Local)
+	to := r.ID().Local
+	names := s.names(to)
 	var out net.Conn
-	if err == nil {
-		out, err = direct.DialContext(s.ctx, "tcp4", to.String())
+	if !names {
+		var err error
+		if out, err = s.dial("tcp4", to); err != nil {
+			slog.Debug("share", "err", err)
+			r.Complete(true) // the peer sees a refused connection
+			return
+		}
+		defer out.Close()
 	}
-	if err != nil {
-		slog.Debug("share", "err", err)
-		r.Complete(true) // the peer sees a refused connection
-		return
-	}
-	defer out.Close()
 	var wq waiter.Queue
 	ep, terr := r.CreateEndpoint(&wq)
 	r.Complete(terr != nil)
@@ -158,6 +161,11 @@ func (s *Share) tcp(r *tcp.ForwarderRequest) {
 	ep.SocketOptions().SetKeepAlive(true) // notices peers that disappeared
 	in := gonet.NewTCPConn(&wq, ep)
 	defer in.Close()
+	if names {
+		defer context.AfterFunc(s.ctx, func() { in.Close() })()
+		dns.ServeTCP(in, func(q []byte) []byte { return s.answer("tcp", q) })
+		return
+	}
 	defer context.AfterFunc(s.ctx, func() { in.Close(); out.Close() })()
 	var wg sync.WaitGroup
 	wg.Go(func() { io.Copy(out, in); out.(*net.TCPConn).CloseWrite() })
@@ -178,15 +186,17 @@ func (s *Share) openUDP(r *udp.ForwarderRequest) bool {
 		return true
 	}
 	in := gonet.NewUDPConn(&wq, ep)
+	to := r.ID().Local
 	go func() {
 		defer func() { <-s.udp }()
 		defer in.Close()
-		to, err := target(r.ID().Local)
-		if err != nil {
+		if s.names(to) {
+			s.serveNames(in)
 			return
 		}
-		out, err := direct.DialContext(s.ctx, "udp4", to.String())
+		out, err := s.dial("udp4", to)
 		if err != nil {
+			slog.Debug("share", "err", err)
 			return
 		}
 		defer out.Close()
@@ -228,13 +238,13 @@ func (s *Share) ping(b []byte) {
 		return
 	}
 	src, dst := [4]byte(b[12:16]), [4]byte(b[16:20])
-	if a := netip.AddrFrom4(dst); a == inet.ExitDNS || inet.Public(a) && near(a) {
-		<-s.pings
-		return
-	}
 	echo := m.Body.(*icmp.Echo) // ParseMessage copies the data
 	go func() {
 		defer func() { <-s.pings }()
+		to, err := s.targets(s.ctx, netip.AddrPortFrom(netip.AddrFrom4(dst), 0))
+		if err != nil {
+			return
+		}
 		c, err := direct.ListenPing()
 		if err != nil {
 			slog.Debug("share", "err", err)
@@ -243,7 +253,7 @@ func (s *Share) ping(b []byte) {
 		defer c.Close()
 		c.SetDeadline(time.Now().Add(pingTimeout))
 		out, _ := m.Marshal(nil)
-		if _, err := c.WriteTo(out, &net.UDPAddr{IP: dst[:]}); err != nil {
+		if _, err := c.WriteTo(out, &net.UDPAddr{IP: to[0].Addr().AsSlice()}); err != nil {
 			return
 		}
 		buf := make([]byte, 2048)

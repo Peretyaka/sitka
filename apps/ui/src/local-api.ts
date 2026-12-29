@@ -6,9 +6,12 @@ export interface Peer {
   name: string; user: string; ip: string; online: boolean; connected: boolean;
   path: string; via?: string; rx: number; tx: number;
 }
+/** A domain that the network offers to open through one of its devices. */
+export interface Site { domain: string; via: string; used: boolean; ready: boolean }
 export interface Status extends Account {
   id: string; network: string; ip: string; local: string; real: string; error?: string; domain?: string; dns: boolean;
   peers: Peer[]; routes: { real: string; local: string; via: string }[];
+  sites: Site[]; shared_sites: string[]; offered_sites: string[];
   shared: string[]; offered: string[]; exits: string[]; exit?: string; exit_ready: boolean;
 }
 export interface SignIn { server: string; url: string; code: string; secret: string; expires_in: number }
@@ -20,9 +23,9 @@ export interface Calls {
   signin: SignIn;
   'signin-wait': Account;
   enroll: Account;
-  logout: null; up: Status; down: null; share: null; unshare: null; exit: null;
+  logout: null; up: Status; down: null; share: null; unshare: null; use: null; unuse: null; exit: null;
 }
-export interface Request { server?: string; email?: string; network?: string; secret?: string; subnet?: string; device?: string }
+export interface Request { server?: string; email?: string; network?: string; secret?: string; subnet?: string; device?: string; site?: string }
 
 export interface State { accounts: Account[]; networks: Network[]; problems: string[]; status: Status[] }
 export interface Row { network: Network; status?: Status }

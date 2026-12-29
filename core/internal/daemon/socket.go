@@ -21,6 +21,7 @@ type Request struct {
 	Secret   string `json:"secret,omitempty"`
 	Subnet   string `json:"subnet,omitempty"`
 	Device   string `json:"device,omitempty"`
+	Site     string `json:"site,omitempty"`
 }
 
 type NetworkList struct {
@@ -46,6 +47,9 @@ func (d *Daemon) Calls() map[string]func(context.Context, Request) (any, error) 
 	handle("down", func(_ context.Context, r Request) (any, error) { return nil, d.Down(r.Network, r.Email) })
 	for name, on := range map[string]bool{"share": true, "unshare": false} {
 		handle(name, func(_ context.Context, r Request) (any, error) { return nil, d.Share(r.Network, r.Email, r.Subnet, on) })
+	}
+	for name, on := range map[string]bool{"use": true, "unuse": false} {
+		handle(name, func(_ context.Context, r Request) (any, error) { return nil, d.Use(r.Network, r.Email, r.Site, on) })
 	}
 	handle("exit", func(ctx context.Context, r Request) (any, error) {
 		if r.Network == "" {

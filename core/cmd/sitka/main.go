@@ -28,7 +28,10 @@ const usage = `usage:
   sitka up NETWORK [EMAIL]      connect to a network; others stay connected
   sitka down NETWORK [EMAIL]    disconnect from a network
   sitka share NETWORK SUBNET    let a network use a subnet next to this device
-  sitka unshare NETWORK SUBNET  stop that; SUBNET may also be the word internet
+  sitka unshare NETWORK SUBNET  stop that; SUBNET may also be the word internet,
+                                or a site such as crm.example.com
+  sitka use NETWORK SITE        open a site through the device that the network offers
+  sitka unuse NETWORK SITE      open it directly again; SITE may be the word all
   sitka exit NETWORK DEVICE     send internet traffic through a device
   sitka exit off                send it directly again
   sitka status                  show connected networks and peers
@@ -125,6 +128,8 @@ func run(ctx context.Context, args []string) error {
 		return call(daemon.Request{Network: args[1], Email: strings.Join(args[2:], "")}, nil)
 	case (args[0] == "share" || args[0] == "unshare") && n == 2:
 		return call(daemon.Request{Network: args[1], Subnet: args[2]}, nil)
+	case (args[0] == "use" || args[0] == "unuse") && n == 2:
+		return call(daemon.Request{Network: args[1], Site: args[2]}, nil)
 	case args[0] == "exit" && n == 1 && args[1] == "off":
 		return call(daemon.Request{}, nil)
 	case args[0] == "exit" && n == 2:
@@ -179,6 +184,22 @@ func run(ctx context.Context, args []string) error {
 					as = fmt.Sprintf(", shown as %s because of an address conflict", r.Local)
 				}
 				fmt.Fprintf(tw, "  %s through %s%s\n", r.Real, r.Via, as)
+			}
+			for _, site := range s.Sites {
+				switch {
+				case !site.Used:
+					fmt.Fprintf(tw, "  %s can open through %s: sitka use %s %s\n", site.Domain, site.Via, s.Network, site.Domain)
+				case site.Ready:
+					fmt.Fprintf(tw, "  %s opens through %s\n", site.Domain, site.Via)
+				default:
+					fmt.Fprintf(tw, "  %s does not open: %s is not connected; to open it directly, run: sitka unuse %s %s\n", site.Domain, site.Via, s.Network, site.Domain)
+				}
+			}
+			for _, d := range s.SharedSites {
+				fmt.Fprintf(tw, "  this device leads to %s\n", d)
+			}
+			for _, d := range s.OfferedSites {
+				fmt.Fprintf(tw, "  %s is allowed here, but the administrator has not added it in the panel\n", d)
 			}
 			for _, p := range s.Shared {
 				fmt.Fprintf(tw, "  this device shares %s\n", subnet(p))

@@ -9,6 +9,55 @@ import (
 	pb "sitka/gen/sitka/v1"
 )
 
+func TestSites(t *testing.T) {
+	cidr := netip.MustParsePrefix("10.7.0.0/24")
+	node := func(i byte, id, sites string, domains ...string) *pb.Node {
+		return &pb.Node{Id: id, Name: id, Ip: fmt.Sprintf("10.7.0.%d", i), PublicKey: bytes.Repeat([]byte{i}, 32), Domains: domains, DomainsCidr: sites}
+	}
+	s := &pb.NetworkSnapshot{Nodes: []*pb.Node{
+		node(1, "laptop", ""),
+		node(2, "office", "198.19.128.0/22", "crm.example.com", "co.uk", "Example.com"), // the last two are not usable
+		node(3, "same", "198.19.128.0/22", "example.org"),
+		node(4, "wide", "198.19.128.0/18", "example.org"),
+		node(5, "public", "203.0.112.0/22", "example.org"),
+		node(6, "lab", "198.19.132.0/22", "example.com"),
+	}}
+	v, err := parseSnapshot(s, cidr, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, o := range v.sites {
+		got += fmt.Sprintln(o.domain, o.node, o.cidr)
+	}
+	if got != "crm.example.com office 198.19.128.0/22\nexample.com lab 198.19.132.0/22\n" || v.problems == nil {
+		t.Errorf("sites %s, %v", got, v.problems)
+	}
+	for i, want := range []string{"[10.7.0.2/32 198.19.128.0/22]", "[10.7.0.3/32]", "[10.7.0.4/32]", "[10.7.0.5/32]", "[10.7.0.6/32 198.19.132.0/22]"} {
+		if got := fmt.Sprint(v.peers[i].allowed); got != want {
+			t.Errorf("%s may send from %s", v.peers[i].node.Name, got)
+		}
+	}
+	if v, _ = parseSnapshot(s, cidr, "lab"); fmt.Sprint(v.asked, v.cidr, len(v.sites)) != "[example.com] 198.19.132.0/22 1" {
+		t.Errorf("own sites: %+v", v)
+	}
+	for _, c := range []struct {
+		allowed  []string
+		internet bool
+		want     string
+	}{
+		{nil, false, "[] []"},
+		{[]string{"example.com", "example.org"}, false, "[crm.example.com] [example.org]"},
+		{[]string{"a.crm.example.com"}, false, "[] [a.crm.example.com]"}, // less than what the admin asks for
+		{nil, true, "[crm.example.com] []"},
+	} {
+		shared, offered := split([]string{"crm.example.com"}, c.allowed, c.internet)
+		if got := fmt.Sprint(shared, offered); got != c.want {
+			t.Errorf("%v: %s", c.allowed, got)
+		}
+	}
+}
+
 func TestParseSnapshot(t *testing.T) {
 	cidr := netip.MustParsePrefix("10.7.0.0/24")
 	node := func(i byte, id, gateway string, routes ...string) *pb.Node {

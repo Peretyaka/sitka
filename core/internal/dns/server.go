@@ -32,12 +32,15 @@ const (
 	forwardTimeout  = 5 * time.Second
 	forwardRetry    = time.Second
 	forwardAttempts = 3
+	// Programs often wait for 5 seconds. They should hear that a site is out of reach.
+	siteTimeout = 4 * time.Second
 )
 
 // Server answers DNS in packets that the host sends to Address.
 type Server struct {
 	Resolver
 	upstream atomic.Pointer[[]Dial] // for names that are not ours
+	sites    atomic.Pointer[[]Site]
 	busy     chan struct{}
 	cancel   context.CancelFunc
 	stack    *stack.Stack
@@ -81,9 +84,8 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 			if err != nil {
 				return
 			}
-			a := s.Answer(b[:n])
-			if s.forwards(a) {
-				q := bytes.Clone(b[:n])
+			a, later := s.handle("udp", bytes.Clone(b[:n]))
+			if later != nil {
 				select {
 				case s.busy <- struct{}{}:
 				default:
@@ -91,7 +93,7 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 				}
 				go func() {
 					defer func() { <-s.busy }()
-					if a := s.ask("udp", q); a != nil {
+					if a := later(); a != nil {
 						pc.WriteTo(a, from)
 					}
 				}()
@@ -106,31 +108,38 @@ func NewServer(mtu int, reply func([]byte)) (*Server, error) {
 			if err != nil {
 				return
 			}
-			go func() {
-				defer c.Close()
-				for {
-					c.SetDeadline(time.Now().Add(10 * time.Second))
-					var size [2]byte
-					if _, err := io.ReadFull(c, size[:]); err != nil {
-						return
-					}
-					q := make([]byte, binary.BigEndian.Uint16(size[:]))
-					if _, err := io.ReadFull(c, q); err != nil {
-						return
-					}
-					a := s.Answer(q)
-					if s.forwards(a) {
-						a = s.ask("tcp", q)
-					}
-					if a == nil {
-						return
-					}
-					c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(a))), a...))
+			go ServeTCP(c, func(q []byte) []byte {
+				a, later := s.handle("tcp", q)
+				if later != nil {
+					a = later()
 				}
-			}()
+				return a
+			})
 		}
 	}()
 	return s, nil
+}
+
+// ServeTCP answers queries that come over a connection until it is idle or an answer
+// is nil, and closes it.
+func ServeTCP(c net.Conn, answer func(query []byte) []byte) {
+	defer c.Close()
+	for {
+		c.SetDeadline(time.Now().Add(10 * time.Second))
+		var size [2]byte
+		if _, err := io.ReadFull(c, size[:]); err != nil {
+			return
+		}
+		q := make([]byte, binary.BigEndian.Uint16(size[:]))
+		if _, err := io.ReadFull(c, q); err != nil {
+			return
+		}
+		a := answer(q)
+		if a == nil {
+			return
+		}
+		c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(a))), a...))
+	}
 }
 
 // Dial connects to a name server over "udp" or "tcp".
@@ -145,14 +154,17 @@ func (s *Server) forwards(answer []byte) bool {
 	return u != nil && len(*u) > 0 && len(answer) > 3 && dnsmessage.RCode(answer[3]&15) == dnsmessage.RCodeRefused
 }
 
+func (s *Server) ask(network string, q []byte) []byte {
+	return ask(*s.upstream.Load(), network, q, forwardTimeout)
+}
+
 // ask passes a query on. It returns nil if there is no answer. Packets get lost and
 // servers may be silent, so every forwardRetry it also asks the next server.
-func (s *Server) ask(network string, q []byte) []byte {
-	servers := *s.upstream.Load()
+func ask(servers []Dial, network string, q []byte, timeout time.Duration) []byte {
 	if len(servers) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), forwardTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	attempts := max(len(servers), forwardAttempts)
 	answers := make(chan []byte, attempts)
@@ -161,7 +173,7 @@ func (s *Server) ask(network string, q []byte) []byte {
 	for sent, failed := 0, 0; ; {
 		if sent < attempts {
 			dial := servers[sent%len(servers)]
-			go func() { answers <- askOne(ctx, dial, network, q) }()
+			go func() { answers <- Exchange(ctx, dial, network, q) }()
 			sent++
 		}
 		select {
@@ -176,7 +188,8 @@ func (s *Server) ask(network string, q []byte) []byte {
 	}
 }
 
-func askOne(ctx context.Context, dial Dial, network string, q []byte) []byte {
+// Exchange asks one server. It returns nil if there is no answer.
+func Exchange(ctx context.Context, dial Dial, network string, q []byte) []byte {
 	c, err := dial(ctx, network)
 	if err != nil {
 		return nil

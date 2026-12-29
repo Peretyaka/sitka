@@ -8,7 +8,7 @@ import type { NextFunction, Request, Response } from 'express';
 import pg from 'pg';
 import { findMachine, hashToken } from './auth.js';
 import type { Db } from './db.js';
-import { networkNames, toLabel } from './dns.js';
+import { domainsCidr, networkNames, toLabel } from './dns.js';
 import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
 
 const HEARTBEAT_MS = 15_000;
@@ -127,6 +127,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
     const nodes = await db.selectFrom('active_nodes').selectAll()
       .where('network_id', '=', networkId).orderBy('ip').execute();
     const routes = await db.selectFrom('network_routes').select(['node_id', 'cidr']).where('network_id', '=', networkId).orderBy('cidr').execute();
+    const domains = await db.selectFrom('network_domains').select(['node_id', 'domain']).where('network_id', '=', networkId).orderBy('domain').execute();
     return {
       snapshot: {
         networkId: network.id, name: network.name, cidr: network.cidr, isolated: network.isolated,
@@ -136,6 +137,8 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
           id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,
           routes: routes.filter((r) => r.node_id === n.id).map((r) => r.cidr),
           gatewayNodeId: n.gateway_id ?? '', gatewayPort: Number(n.endpoint?.split(':')[1] ?? 0), exit: n.exit,
+          domains: domains.filter((d) => d.node_id === n.id).map((d) => d.domain),
+          domainsCidr: n.domains_slot === null ? '' : domainsCidr(n.domains_slot),
         })),
       },
     };

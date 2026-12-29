@@ -48,7 +48,7 @@ cd apps/mobile/android && ./gradlew assembleRelease
   Tailscale do not work together on a phone.
 - Networks work without the window; a notification shows that they are connected.
 - With "Private DNS" set to a particular provider, Android does not ask Sitka about names of networks.
-- A phone uses subnets and internet access of other devices, but does not offer its own.
+- A phone uses subnets, sites and internet access of other devices, but does not offer its own.
 
 ## The command line
 

@@ -37,6 +37,7 @@ export interface Database {
   groups: { id: Generated<string>; organization_id: string; name: string };
   networks: { id: Generated<string>; organization_id: string; name: string; cidr: string; isolated: Generated<boolean> };
   network_routes: { id: Generated<string>; network_id: string; node_id: string; cidr: string };
+  network_domains: { id: Generated<string>; network_id: string; node_id: string; domain: string };
   network_records: { id: Generated<string>; network_id: string; name: string; ip: string };
   group_members: { organization_id: string; group_id: string; user_id: string };
   network_users: { organization_id: string; network_id: string; user_id: string };
@@ -49,14 +50,14 @@ export interface Database {
     id: Generated<string>; organization_id: string; network_id: string; user_id: string | null;
     enrollment_key_id: string | null; name: string; public_key: string; ip: string;
     created_at: Generated<Date>; endpoint: string | null; gateway_id: string | null; exit: Generated<boolean>;
-    session_id: string | null;
+    session_id: string | null; domains_slot: number | null;
   };
   audit_log: {
     id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string;
     action: string; details: ColumnType<unknown, string>;
   };
   network_access: { network_id: string; user_id: string };
-  active_nodes: { id: string; network_id: string; name: string; user_email: string | null; public_key: string; ip: string; gateway_id: string | null; endpoint: string | null; exit: boolean };
+  active_nodes: { id: string; network_id: string; name: string; user_email: string | null; public_key: string; ip: string; gateway_id: string | null; endpoint: string | null; exit: boolean; domains_slot: number | null };
 }
 
 export type Db = Kysely<Database>;
