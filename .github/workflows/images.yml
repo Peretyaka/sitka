@@ -1,0 +1,70 @@
+# Publishes to GitHub Packages. A tag such as v1.2.3 gives the images of the server and the
+# Helm chart of that version; every change of main gives the image of the website.
+# A pull request that changes this file or a Dockerfile only builds.
+name: Images
+on:
+  push: {tags: ['v*'], branches: [main]}
+  pull_request: {paths: [.github/workflows/images.yml, '**/Dockerfile']}
+permissions: {contents: read}
+env:
+  REGISTRY: ghcr.io/peretyaka
+  LABEL: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+jobs:
+  site:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f apps/site/Dockerfile --label "$LABEL" -t "$REGISTRY/sitka-site:$GITHUB_SHA" -t "$REGISTRY/sitka-site:latest" .
+      - if: github.event_name == 'push'
+        env: {TOKEN: "${{ github.token }}"}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          docker push --all-tags "$REGISTRY/sitka-site"
+
+  server:
+    if: github.ref_type == 'tag' || github.event_name == 'pull_request'
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-latest}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          build() { docker build --label "$LABEL" -t "$REGISTRY/$1:${GITHUB_REF_NAME#v}-${{ matrix.arch }}" "${@:2}" .; }
+          [ "$GITHUB_REF_TYPE" = tag ] || GITHUB_REF_NAME="test"
+          build sitka-api -f apps/api/Dockerfile
+          build sitka-coordinator -f core/Dockerfile
+          build sitka-node -f core/Dockerfile --target node
+      - if: github.ref_type == 'tag'
+        env: {TOKEN: "${{ github.token }}"}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          for name in sitka-api sitka-coordinator sitka-node; do docker push "$REGISTRY/$name:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"; done
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v7
+      - env: {TOKEN: "${{ github.token }}"}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          for name in sitka-api sitka-coordinator sitka-node; do
+            docker buildx imagetools create -t "$REGISTRY/$name:$version" -t "$REGISTRY/$name:latest" "$REGISTRY/$name:$version-amd64" "$REGISTRY/$name:$version-arm64"
+          done
+          helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          helm package deploy/helm/sitka --version "$version" --app-version "$version"
+          helm push "sitka-$version.tgz" "oci://$REGISTRY/charts"

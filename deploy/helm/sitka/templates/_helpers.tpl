@@ -24,7 +24,7 @@ labels: {{- include "sitka.labels" . | nindent 2 }}
 {{/* list ROOT IMAGE */}}
 {{- define "sitka.image" -}}
 {{- $ := index . 0 -}}
-{{ required "image.registry is required: push the images to your registry first" $.Values.image.registry | trimSuffix "/" }}/{{ index . 1 }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}
+{{ $.Values.image.registry | trimSuffix "/" }}/{{ index . 1 }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}
 {{- end }}
 
 {{- define "sitka.publicUrl" -}}

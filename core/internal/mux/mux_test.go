@@ -54,7 +54,11 @@ func build(proto byte, src, dst string, body []byte) []byte {
 	b = append(b, body...)
 	at := map[byte]int{protoTCP: 16, protoUDP: 6, protoICMP: 2}[proto]
 	b[20+at], b[21+at] = 0, 0
-	binary.BigEndian.PutUint16(b[20+at:], transport(b))
+	c := transport(b)
+	if proto == protoUDP && c == 0 {
+		c = 0xffff // zero means no checksum
+	}
+	binary.BigEndian.PutUint16(b[20+at:], c)
 	return b
 }
 

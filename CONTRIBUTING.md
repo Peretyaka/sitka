@@ -26,6 +26,7 @@ emulator. They run on GitHub: the first one changes the system, the second one n
 | `apps/desktop` | Tauri app over the local API of the daemon |
 | `apps/mobile` | React Native app for Android, with the Go core inside |
 | `apps/ui` | Colours, logo and components shared by all interfaces |
+| `apps/site` | The website, built from `docs/`: `pnpm --filter @sitka/site build`. New pages go into `apps/site/pages.mjs` |
 | `core` | Go: `coordinator`, the daemon `sitkad` and the CLI `sitka` |
 | `proto` | The protocol between them |
 | `deploy` | Docker Compose, Helm, a systemd service, the build for Windows |
