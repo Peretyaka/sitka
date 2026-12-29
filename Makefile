@@ -43,7 +43,7 @@ e2e-desktop: desktop images
 
 # The chart in a throwaway Kubernetes. Not together with e2e: they use the same addresses
 helm: cli images
-	helm lint --strict deploy/helm/sitka --set publicUrl=http://x --set image.registry=x
+	helm lint --strict deploy/helm/sitka --set publicUrl=http://x
 	./test/helm/run.sh
 
 images:

@@ -58,7 +58,7 @@ The parameters of the Helm chart are in
 
 ## A node in a container
 
-The image is built from `core/Dockerfile` with `--target node`. It needs `/dev/net/tun`, the capability `NET_ADMIN` and
+The image is `ghcr.io/peretyaka/sitka-node`. It needs `/dev/net/tun`, the capability `NET_ADMIN` and
 a volume at `/var/lib/sitka`, which keeps its key.
 
 | Variable | What for |
@@ -71,7 +71,7 @@ a volume at `/var/lib/sitka`, which keeps its key.
 docker run -d --name office-node --hostname office --device /dev/net/tun \
   --cap-drop ALL --cap-add NET_ADMIN -v office-node:/var/lib/sitka \
   -e SITKA_SERVER=https://vpn.example.com -e SITKA_KEY=ske_... \
-  -e SITKA_SHARE=192.168.10.0/24 sitka-node:dev
+  -e SITKA_SHARE=192.168.10.0/24 ghcr.io/peretyaka/sitka-node
 ```
 
 ## Commands of the server

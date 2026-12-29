@@ -1,18 +1,14 @@
 # Kubernetes
 
-You need Helm, an Ingress or Gateway API controller that passes HTTP/2 to the service, and your own registry:
-there are no published images yet.
+You need Helm and an Ingress or Gateway API controller that passes HTTP/2 to the service.
 
 ```sh
-R=registry.example.com/sitka
-docker build -f apps/api/Dockerfile -t $R/sitka-api:0.1.0 .
-docker build -f core/Dockerfile -t $R/sitka-coordinator:0.1.0 .
-docker build -f core/Dockerfile --target node -t $R/sitka-node:0.1.0 .
-for i in api coordinator node; do docker push $R/sitka-$i:0.1.0; done
-
-helm install sitka deploy/helm/sitka --set publicUrl=https://vpn.example.com --set image.registry=$R \
+helm install sitka oci://ghcr.io/peretyaka/charts/sitka --set publicUrl=https://vpn.example.com \
   --set ingress.enabled=true --set ingress.tlsSecret=vpn-tls
 ```
+
+The chart and the images `sitka-api`, `sitka-coordinator` and `sitka-node` of the same version are in GitHub Packages,
+for amd64 and arm64. To use your own registry, copy the images there and set `image.registry`.
 
 Helm then shows how to create an administrator and open the panel. All parameters are described in
 [values.yaml](../deploy/helm/sitka/values.yaml). The main ones:

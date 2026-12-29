@@ -4,8 +4,8 @@ publicUrl: "" # https://vpn.example.com
 adminUrl: http://localhost:8421
 
 image:
-  # Required: the registry with the images sitka-api, sitka-coordinator and sitka-node.
-  registry: ""
+  # Where the images sitka-api, sitka-coordinator and sitka-node are.
+  registry: ghcr.io/peretyaka
   tag: "" # defaults to the appVersion of the chart
   pullPolicy: IfNotPresent
   pullSecrets: [] # [{name: regcred}]
