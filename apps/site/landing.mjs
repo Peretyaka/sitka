@@ -101,7 +101,7 @@ export const LANDINGS = {
     lang: 'en', path: '/', title: 'Sitka – self-hosted WireGuard networks, several at once', main: page(en),
     description: 'Sitka is an open-source, self-hosted mesh VPN over WireGuard. One device can use networks of several accounts and several servers at the same time.',
     nav: {
-      home: '/', docs: 'Documentation', skip: 'To the content', other: '/uk/', otherLang: 'uk', otherName: 'Українською', security: 'Security',
+      home: '/', docs: 'Documentation', skip: 'To the content', other: '/uk/', otherLang: 'uk', otherName: 'Українською', otherShort: 'Укр', security: 'Security',
       footer: 'WireGuard is a registered trademark of Jason A. Donenfeld. Sitka is an independent project and is not affiliated with WireGuard or Tailscale.',
     },
   },
@@ -109,7 +109,7 @@ export const LANDINGS = {
     lang: 'uk', path: '/uk/', title: 'Sitka – ваші мережі WireGuard, кілька одночасно', main: page(uk),
     description: 'Sitka – mesh-VPN поверх WireGuard із відкритим кодом і власним сервером. Один пристрій працює в мережах кількох акаунтів і серверів одночасно.',
     nav: {
-      home: '/uk/', docs: 'Документація', skip: 'До змісту', other: '/', otherLang: 'en', otherName: 'In English', security: 'Безпека',
+      home: '/uk/', docs: 'Документація', skip: 'До змісту', other: '/', otherLang: 'en', otherName: 'In English', otherShort: 'Eng', security: 'Безпека',
       footer: 'WireGuard – зареєстрована торгова марка Jason A. Donenfeld. Sitka – незалежний проєкт, не пов’язаний із WireGuard чи Tailscale.',
     },
   },

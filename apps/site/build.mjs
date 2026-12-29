@@ -64,7 +64,7 @@ const logo = (await readFile(join(root, 'docs/images/logo-light.svg'), 'utf8'))
   .replaceAll('#f59a00', 'var(--logo-1)').replaceAll('#e2502a', 'var(--logo-2)').replaceAll('#2a2110', 'currentColor')
   .replace('<svg ', '<svg role="img" aria-label="Sitka" height="40" ').replace(/\n\s*/g, '');
 
-function layout({ lang = 'en', path, title, description, main, head = '', nav }) {
+function layout({ lang = 'en', path, title, description, main, head = '', nav, landing = false }) {
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -86,7 +86,7 @@ ${head}
 <body>
 <a class="skip" href="#main">${nav.skip}</a>
 <header class="glass"><a class="home" href="${nav.home}">${logo}</a>
-<nav><a href="/docs/">${nav.docs}</a><a href="${REPO}">GitHub</a><a href="${nav.other}" hreflang="${nav.otherLang}" lang="${nav.otherLang}">${nav.otherName}</a></nav></header>
+<nav><a href="/docs/">${nav.docs}</a><a href="${REPO}">GitHub</a>${landing ? `<a class="language" href="${nav.other}" hreflang="${nav.otherLang}" lang="${nav.otherLang}" aria-label="${nav.otherName}">${nav.otherShort}</a>` : ''}</nav></header>
 ${main}
 <footer><p>${nav.footer}</p><p><a href="/llms.txt">llms.txt</a> <a href="/llms-full.txt">llms-full.txt</a> <a href="/docs/security/">${nav.security}</a> <a href="${REPO}/blob/main/LICENSE">MIT</a></p></footer>
 </body>
@@ -132,7 +132,7 @@ files.set('docs/index.html', layout({
 
 for (const l of Object.values(LANDINGS)) {
   files.set(`${l.path.slice(1)}index.html`, layout({
-    lang: l.lang, path: l.path, title: l.title, description: l.description, nav: l.nav, main: l.main,
+    lang: l.lang, path: l.path, title: l.title, description: l.description, nav: l.nav, main: l.main, landing: true,
     head: `${Object.values(LANDINGS).map((x) => `<link rel="alternate" hreflang="${x.lang}" href="${SITE}${x.path}">`).join('')}<link rel="alternate" hreflang="x-default" href="${SITE}/"><link rel="alternate" type="text/markdown" href="${SITE}/llms.txt">
 ${json({
     '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Sitka', description: l.description, url: SITE,

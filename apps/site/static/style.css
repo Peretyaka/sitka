@@ -41,6 +41,7 @@ body > header {
 .glass { background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: inset 0 1px 0 var(--rim), 0 10px 30px -8px var(--shadow); }
 .home { display: block; color: inherit; } .home svg { display: block; width: auto; }
 header nav { display: flex; gap: 1.4rem; } header nav a { color: inherit; text-decoration: none; } header nav a:hover { text-decoration: underline; }
+header nav { align-items: baseline; } header nav .language { font-size: .85rem; color: var(--muted); }
 
 .landing, .list, body > footer { max-width: 74rem; margin: 0 auto; padding: 0 1.5rem; }
 .landing > section { margin: 0 0 6rem; }
