@@ -25,6 +25,14 @@ At the first sign-in an administrator sets up two-factor codes. If the authentic
 docker compose run --rm --no-deps migrate node dist/src/cli.js reset-mfa you@example.com
 ```
 
+An administrator who will sign in only through a [sign-in service](sso.md) needs no password:
+
+```sh
+docker compose run --rm --no-deps migrate node dist/src/cli.js create-admin --sso-only you@example.com ORGANIZATION
+```
+
+The very first administrator needs one, because somebody has to add the service in the panel.
+
 Authentik, Keycloak, Google, GitHub and other sign-in services are added in the panel, in
 **Sign-in services**.
 

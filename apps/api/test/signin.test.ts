@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash, createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import { promisify } from 'node:util';
 import { BaseUrls } from '../src/http.js';
 import { clientKey } from '../src/limit.js';
 import { recheckSessions } from '../src/recheck.js';
 import { base32, totp } from '../src/totp.js';
-import { adm, adminLogin, adminPassword, call, code, login, owner, password, pub, publicDb, setCookie, setup } from './helpers.js';
+import { adm, adminLogin, adminPassword, call, code, login, owner, ownerUrl, password, pub, publicDb, setCookie, setup } from './helpers.js';
 
 setup();
 
@@ -304,6 +306,24 @@ test('groups at a provider decide about groups, roles and new accounts', async (
   await call(adm, root, 'PUT', `/v1/platform/users/${user.id}/disabled`);
   person = { sub: 'n3', email: 'new@example.com', email_verified: true, groups: ['Admins'] };
   assert.match((await signIn()).location!, /no_account/);
+});
+
+test('an admin without a password signs in only through a service', async () => {
+  const cli = (...args: string[]) => promisify(execFile)(process.execPath, ['dist/src/cli.js', ...args], { env: { ...process.env, DATABASE_URL: ownerUrl } });
+  await owner.deleteFrom('identity_providers').execute();
+  assert.match((await cli('create-admin', '--sso-only', 'sso@example.com', 'acme')).stdout, /created admin sso@example\.com\n.*no sign-in services/);
+  await assert.rejects(cli('create-admin', '--sso-onyl', 'typo@example.com'), /usage/);
+  await call(adm, '', 'POST', '/v1/login', { email: 'sso@example.com', password: '' }, 401);
+
+  const root = await adminLogin('root@example.com');
+  const { id } = await call(adm, root, 'POST', '/v1/platform/providers', { kind: 'oidc', name: 'Company', issuer, client_id: 'sitka', client_secret: 'hush' });
+  person = { sub: 's1', email: 'sso@example.com', email_verified: true };
+  const { session } = await sso(adm, '/v1/sso', id);
+  await call(adm, session, 'POST', '/v1/mfa/setup');
+  await call(adm, session, 'POST', '/v1/mfa/verify', { code: await code('sso@example.com') });
+  assert.equal((await call(adm, session, 'GET', '/v1/me')).email, 'sso@example.com');
+  const user = (await call(adm, root, 'GET', '/v1/platform/users')).find((u: any) => u.email === 'sso@example.com');
+  assert.deepEqual([user.is_platform_admin, user.has_password], [true, false]);
 });
 
 test('the admin API requires a second factor', async () => {
