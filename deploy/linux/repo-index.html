@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Packages of Sitka</title>
+<style>body{font:16px/1.5 system-ui;max-width:46rem;margin:3rem auto;padding:0 1rem}pre{background:#8882;padding:1rem;overflow:auto}</style>
+<h1>Packages of Sitka</h1>
+<p>Take <code>sitka-desktop</code> for a computer and <code>sitka</code> for a server without a screen.</p>
+<h2>Debian and Ubuntu</h2>
+<pre>sudo curl -fsSLo /etc/apt/keyrings/sitka.asc @URL@/key.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/sitka.sources @URL@/sitka.sources
+sudo apt update &amp;&amp; sudo apt install sitka-desktop</pre>
+<h2>Fedora</h2>
+<pre>sudo curl -fsSLo /etc/yum.repos.d/sitka.repo @URL@/sitka.repo
+sudo dnf install sitka-desktop</pre>
+<p>More: <a href="https://usesitka.com/docs/client/">Using the client</a>.</p>
+</html>

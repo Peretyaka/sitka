@@ -50,3 +50,4 @@ td { padding: .3rem .5rem .3rem 0; overflow-wrap: anywhere; }
 .sharing { margin-top: .75rem; }
 .sharing summary { cursor: pointer; margin-bottom: .5rem; }
 .command { display: block; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: 12px; margin-bottom: .75rem; }
+.update { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }

@@ -5,6 +5,7 @@ import { accountKey, host, merge, networkKey, type Account, type State } from '@
 import { call, DaemonError, openInBrowser, setTray } from './daemon';
 import { NetworkCard } from './network';
 import { AddAccount } from './sign-in';
+import { Update } from './update';
 
 /** Follows the daemon: its state often, lists on servers rarely. */
 function useDaemon() {
@@ -103,6 +104,7 @@ export function App() {
           )}
           {account && <SignOut key={accountKey(account)} busy={busy} onConfirm={() => signOut(account)} />}
         </header>
+        <Update />
         <Alert>{error || failure?.message}</Alert>
         {state.problems.map((p) => <Alert key={p}>{p}</Alert>)}
         {shown.length === 0 && <p className="muted">No networks yet. An administrator can give this account access.</p>}

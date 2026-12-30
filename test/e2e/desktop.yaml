@@ -9,7 +9,7 @@ services:
     devices: [/dev/net/tun]
     tmpfs: [/run, /run/lock]
     environment: {container: docker}
-    volumes: ["../../.cache/desktop/release/bundle:/bundle:ro", "./desktop-ui.mjs:/ui.mjs:ro"]
+    volumes: ["../../.cache/packages:/bundle:ro", "./desktop-ui.mjs:/ui.mjs:ro"]
     extra_hosts: ["sitka.test:172.31.250.10"]
     networks: [lan-a]
     depends_on: [router-a]

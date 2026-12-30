@@ -35,7 +35,7 @@ printf '%s\n' 'PASSWORD' | docker compose run --rm -T --no-deps migrate \
   node dist/src/cli.js create-admin you@example.com
 ```
 
-The password must have at least 10 characters. Images are built on the server, because there are no published ones yet.
+The password must have at least 10 characters. Images are built on the server.
 
 ## 2. Create a network
 

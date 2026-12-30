@@ -22,8 +22,8 @@ limit, and neither does Sitka. Stay signed in to your company, a client and your
 and use all their networks together, even if they have the same addresses.
 
 > [!WARNING]
-> Sitka is at an early stage. There are no clients for Apple devices, no published images or packages
-> yet, and nobody has audited the code independently. Try it, but do not rely on it alone to protect
+> Sitka is at an early stage. There are no clients for Apple devices, no published app for Android,
+> and nobody has audited the code independently. Try it, but do not rely on it alone to protect
 > something important.
 
 ## What it does
@@ -75,10 +75,19 @@ For a real domain, ports and everything else see [Running a server](docs/server.
 ## Connect a computer
 
 ```sh
-make desktop
-sudo dnf install ./.cache/desktop/release/bundle/rpm/*.rpm   # or apt install, from the deb directory
-sudo usermod -aG sitka $USER                                 # then log out and back in
+# Fedora
+sudo curl -fsSLo /etc/yum.repos.d/sitka.repo https://pkg.usesitka.com/sitka.repo
+sudo dnf install sitka-desktop
+
+# Debian, Ubuntu
+sudo curl -fsSLo /etc/apt/keyrings/sitka.asc https://pkg.usesitka.com/key.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/sitka.sources https://pkg.usesitka.com/sitka.sources
+sudo apt update && sudo apt install sitka-desktop
+
+sudo usermod -aG sitka $USER    # then log out and back in
 ```
+
+Windows: [Sitka-setup.exe](https://github.com/Peretyaka/sitka/releases/latest/download/Sitka-setup.exe).
 
 Open Sitka and enter the address of your server, or use the CLI:
 

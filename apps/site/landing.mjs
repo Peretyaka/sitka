@@ -61,8 +61,8 @@ const en = {
   adminMore: 'About the admin panel', adminAlt: 'The admin panel with two networks, a group and a person who have access',
   runTitle: 'Your server, your data', run: 'Docker Compose or Helm, with the bundled PostgreSQL or your own. Caddy gets the certificate by itself.',
   runMore: 'The whole way, step by step', fill: 'fill in passwords and the domain',
-  stateTitle: 'What is ready', state: 'Sitka works, but it is young: images and packages are built from source, and nobody has audited the code independently. Do not rely on it alone to protect something important.',
-  systems: [['Server', 'Docker, Kubernetes'], ['Linux', 'app and CLI'], ['Windows', 'app and CLI'], ['Android', 'app'], ['macOS, iOS', 'planned']],
+  stateTitle: 'What is ready', state: 'Sitka works, but it is young: nobody has audited the code independently. Do not rely on it alone to protect something important.',
+  systems: [['Server', 'Docker, Kubernetes'], ['Linux', '<a href="/docs/client/#the-linux-app">apt and dnf</a>'], ['Windows', '<a href="https://github.com/Peretyaka/sitka/releases/latest/download/Sitka-setup.exe">download</a>'], ['Android', 'app'], ['macOS, iOS', 'planned']],
   aiTitle: 'For AI assistants', ai: 'The whole documentation is available as plain Markdown, and crawlers and agents are welcome.',
   aiIndex: 'a list of all pages', aiFull: 'everything in one file', aiPage: 'any page, with .md at the end of its address',
 };
@@ -90,8 +90,8 @@ const uk = {
   adminMore: 'Про адмінку (англійською)', adminAlt: 'Адмінка з двома мережами, групою та людиною, які мають доступ',
   runTitle: 'Ваш сервер, ваші дані', run: 'Docker Compose або Helm, із вбудованою чи власною PostgreSQL. Сертифікат Caddy отримує сам.',
   runMore: 'Весь шлях крок за кроком (англійською)', fill: 'заповніть паролі й домен',
-  stateTitle: 'Що готово', state: 'Sitka працює, але вона молода: образи й пакети збираються з коду, незалежного аудиту не було. Не покладайтеся лише на неї там, де йдеться про щось важливе.',
-  systems: [['Сервер', 'Docker, Kubernetes'], ['Linux', 'застосунок і CLI'], ['Windows', 'застосунок і CLI'], ['Android', 'застосунок'], ['macOS, iOS', 'заплановано']],
+  stateTitle: 'Що готово', state: 'Sitka працює, але вона молода, і незалежного аудиту ще не було. Не покладайтеся лише на неї там, де йдеться про щось важливе.',
+  systems: [['Сервер', 'Docker, Kubernetes'], ['Linux', '<a href="/docs/client/#the-linux-app">apt і dnf</a>'], ['Windows', '<a href="https://github.com/Peretyaka/sitka/releases/latest/download/Sitka-setup.exe">завантажити</a>'], ['Android', 'застосунок'], ['macOS, iOS', 'заплановано']],
   aiTitle: 'Для AI-асистентів', ai: 'Уся документація доступна як звичайний Markdown англійською, а роботи й агенти тут бажані.',
   aiIndex: 'список усіх сторінок', aiFull: 'усе в одному файлі', aiPage: 'будь-яка сторінка, якщо додати .md до її адреси',
 };

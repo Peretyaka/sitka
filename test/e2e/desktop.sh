@@ -53,7 +53,7 @@ step "install the package"
 retry on desktop systemctl is-system-running --wait || true
 on desktop ip route replace default via 172.31.251.2
 on desktop sh -c 'mkdir -p /etc/systemd/system/sitkad.service.d && printf "[Service]\nExecStart=\nExecStart=sitkad -insecure-http\n" > /etc/systemd/system/sitkad.service.d/test.conf'
-on desktop sh -c 'dpkg -i /bundle/deb/*.deb' >/dev/null
+on desktop sh -c 'dpkg -i /bundle/*.deb' >/dev/null
 retry on desktop systemctl is-active sitkad
 [ "$(on desktop stat -c '%A %G' /run/sitka/sitkad.sock)" = "srw-rw---- sitka" ] || die "the socket: $(on desktop stat -c '%A %G' /run/sitka/sitkad.sock)"
 login() { # a new session, as after logging in
@@ -155,8 +155,8 @@ ui click 'Sign out'; ui see 'Disconnect its networks'; shot sign-out; ui click '
 ui gone alice@home.example
 ui stop
 on desktop ping -c1 -W1 198.19.0.1 >/dev/null || die "networks went down with the window"
-on desktop sh -c 'dpkg -i /bundle/deb/*.deb' >/dev/null 2>&1
+on desktop sh -c 'dpkg -i /bundle/*.deb' >/dev/null 2>&1
 retry on desktop ping -c1 -W1 198.19.0.1
-on desktop dpkg -r sitka >/dev/null 2>&1
+on desktop dpkg -r sitka-desktop sitka >/dev/null 2>&1
 if on desktop systemctl is-active sitkad >/dev/null; then die "the service outlived the package"; fi
 echo "PASS in ${SECONDS}s"
