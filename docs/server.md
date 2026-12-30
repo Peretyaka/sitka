@@ -44,6 +44,10 @@ of sign-in services and of two-factor codes. Without it you would have to enter 
 4. Connect to the network. The panel opens at the address of the node `sitka-admin` (see **Devices**), for
    example `http://10.255.0.1`. For SSO to work there, add this address to `ADMIN_URL`.
 
+The container `admin-vpn` connects to `PUBLIC_URL`, like any other device. If its log says `cannot connect with the
+enrollment key ... i/o timeout`, the firewall of the server probably accepts 443 only on the external interface. Accept
+443/tcp, 3478/tcp and 3478/udp from the network of Docker too: `docker network inspect sitka_default` shows its subnet.
+
 The port `localhost:8421` stays as an emergency entrance through SSH.
 
 ## A subnet behind a device
