@@ -81,6 +81,17 @@ async function findProvider(db: Db, contour: Contour, id: string): Promise<Provi
   return row && { ...row, client_secret: unseal(row.client_secret, providerPlace(row.id)).toString() };
 }
 
+/**
+ * The scope, with a refresh token if wanted. It has to outlive the person's session at the
+ * provider: an ordinary one of Keycloak dies after half an hour without the browser.
+ */
+function lasting(provider: Provider, config: oidc.Configuration, wanted: boolean): Record<string, string> {
+  const scope = 'openid email profile';
+  if (!wanted) return { scope };
+  if (provider.issuer === 'https://accounts.google.com') return { scope, access_type: 'offline', prompt: 'consent' };
+  return { scope: config.serverMetadata().scopes_supported?.includes('offline_access') ? `${scope} offline_access` : scope };
+}
+
 /** Starts a sign-in and returns the provider's address to send the browser to. */
 export async function beginSso(db: Db, contour: Contour, baseUrl: string, res: Response, providerId: string, userCode: string | null) {
   const provider = await findProvider(db, contour, providerId);
@@ -98,10 +109,11 @@ export async function beginSso(db: Db, contour: Contour, baseUrl: string, res: R
   res.cookie(cookieName(contour), state, {
     httpOnly: true, sameSite: 'lax', secure: baseUrl.startsWith('https:'), path: '/v1/sso', maxAge: TTL_MS,
   });
+  const recheck = provider.recheck && userCode !== null;
   const url = oidc.buildAuthorizationUrl(config, {
     redirect_uri: `${baseUrl}/v1/sso/callback`, state,
     code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256',
-    ...(provider.kind === 'github' ? { scope: 'read:user user:email' } : { scope: 'openid email profile', nonce }),
+    ...(provider.kind === 'github' ? { scope: 'read:user user:email' } : { nonce, ...lasting(provider, config, recheck) }),
   });
   return { url: url.href };
 }
@@ -175,7 +187,10 @@ export async function finishSso(
       expectedState: state, pkceCodeVerifier: saved.verifier, ...(github ? {} : { expectedNonce: saved.nonce, idTokenExpected: true }),
     });
     const profile = github ? await githubProfile(provider.issuer, tokens.access_token) : await oidcProfile(provider, config, tokens);
-    return { user: await resolveUser(db, provider, profile), userCode: saved.user_code, providerId: provider.id };
+    const user = await resolveUser(db, provider, profile);
+    const wanted = provider.recheck && !github && saved.user_code !== null;
+    if (wanted && !tokens.refresh_token) log.warn(`${provider.name} gave no refresh token, so this device will not be checked again`);
+    return { user, userCode: saved.user_code, providerId: provider.id, refreshToken: wanted ? tokens.refresh_token : undefined };
   } catch (error) {
     if (error instanceof SsoError) throw error;
     log.error(`${provider.name}: ${(error as Error).message} ${String((error as Error).cause ?? '')}`);

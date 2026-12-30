@@ -92,8 +92,19 @@ export async function createApp(db: Db, controllers: Type[], options: AppOptions
   return app;
 }
 
-/** Runs an API process. `middleware` may add handlers that are not Nest controllers. */
-export async function serve(name: string, controllers: Type[], baseUrl?: string, middleware?: (db: Db) => RequestHandler) {
+/** Repeats a job a minute after it has finished. A failure is logged and does not stop it. */
+export function everyMinute(name: string, job: () => Promise<void>) {
+  const run = async () => {
+    await job().catch((error: Error) => new Logger(name).error(error.message));
+    setTimeout(run, 60_000).unref();
+  };
+  void run();
+}
+
+/** Runs an API process. `middleware` may add handlers that are not Nest controllers, `ready` starts background jobs. */
+export async function serve(
+  name: string, controllers: Type[], baseUrl?: string, middleware?: (db: Db) => RequestHandler, ready?: (db: Db) => void,
+) {
   const db = connect(requireEnv('DATABASE_URL'));
   const app = await createApp(db, controllers, {
     baseUrl, webRoot: process.env.WEB_ROOT, proxies: Number(process.env.PROXIES ?? 0),
@@ -103,4 +114,5 @@ export async function serve(name: string, controllers: Type[], baseUrl?: string,
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);
   console.log(`${name} listening on ${port}`);
+  ready?.(db);
 }
