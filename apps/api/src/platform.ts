@@ -18,14 +18,16 @@ const providerInput = z.object({
   kind: z.enum(['oidc', 'github']), name, issuer: issuerUrl,
   client_id: z.string().trim().min(1).max(500), client_secret: z.string().trim().min(1).max(2000),
   trust_email: z.boolean().default(false), session_days: z.int().min(1).max(90).default(90),
+  place: z.enum(['client', 'admin', 'both']).default('both'),
 });
 // The kind and issuer are fixed: known identities belong to them.
 const providerPatch = z.object({
   name, client_id: providerInput.shape.client_id, client_secret: providerInput.shape.client_secret,
   trust_email: z.boolean(), enabled: z.boolean(), session_days: providerInput.shape.session_days.unwrap(),
+  place: providerInput.shape.place.unwrap(),
 }).partial().refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
 
-const PROVIDER = ['id', 'kind', 'name', 'issuer', 'client_id', 'trust_email', 'enabled', 'session_days'] as const; // never the secret
+const PROVIDER = ['id', 'kind', 'name', 'issuer', 'client_id', 'trust_email', 'enabled', 'session_days', 'place'] as const; // never the secret
 
 @Injectable()
 class PlatformGuard implements CanActivate {

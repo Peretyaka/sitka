@@ -160,6 +160,23 @@ test('sign-in through providers', async () => {
   assert.equal((await call(adm, session, 'GET', '/v1/session')).mfa, 'required');
   await call(adm, session, 'GET', '/v1/me', undefined, 403);
 
+  // A provider may serve only the app or only the panel; the other place neither shows nor accepts it.
+  const place = (value: string, want?: number) => call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { place: value }, want);
+  const shown = async () => {
+    const lists = [(await call(pub, '', 'GET', `/v1/device/${(await device()).code}`)).providers, await call(pub, '', 'GET', '/v1/account/sso'), await call(adm, '', 'GET', '/v1/sso')];
+    return lists.map((list) => list.some((p: any) => p.id === id));
+  };
+  assert.deepEqual(await shown(), [true, true, true]);
+  await place('admin');
+  assert.deepEqual(await shown(), [false, false, true]);
+  await call(pub, '', 'POST', `/v1/device/${(await device()).code}/sso`, { provider: id }, 404);
+  await call(pub, '', 'POST', '/v1/account/sso', { provider: id }, 404);
+  await place('client');
+  assert.deepEqual(await shown(), [true, true, false]);
+  await call(adm, '', 'POST', '/v1/sso', { provider: id }, 404);
+  await place('nowhere', 400);
+  await place('both');
+
   await call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { enabled: false });
   const late = await device();
   assert.deepEqual((await call(pub, '', 'GET', `/v1/device/${late.code}`)).providers.map((p: any) => p.name), ['GitHub']);
