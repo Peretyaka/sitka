@@ -87,6 +87,7 @@ const dnsRule = `SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicy
 
 func (i *windowsIface) setDNS(server netip.Addr, domains []string) error {
 	defer flushDNS()
+	defer reloadDNS()
 	if len(domains) == 0 {
 		return ignore(registry.DeleteKey(registry.LOCAL_MACHINE, dnsRule), registry.ErrNotExist)
 	}
@@ -105,6 +106,24 @@ func (i *windowsIface) setDNS(server netip.Addr, domains []string) error {
 		key.SetStringValue("GenericDNSServers", server.String()),
 		key.SetDWordValue("ConfigOptions", 8), // only GenericDNSServers is set
 	)
+}
+
+// reloadDNS makes the DNS client read the table again. It watches the registry, but
+// sometimes misses a change that quickly follows another: with two networks turned on
+// at once, names of the second one stayed unknown.
+func reloadDNS() {
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return
+	}
+	defer windows.CloseServiceHandle(m)
+	s, err := windows.OpenService(m, windows.StringToUTF16Ptr("Dnscache"), windows.SERVICE_PAUSE_CONTINUE)
+	if err != nil {
+		return
+	}
+	defer windows.CloseServiceHandle(s)
+	var status windows.SERVICE_STATUS
+	windows.ControlService(s, windows.SERVICE_CONTROL_PARAMCHANGE, &status)
 }
 
 func flushDNS() {
