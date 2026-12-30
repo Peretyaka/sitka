@@ -153,7 +153,7 @@ const intro = `# Sitka
 
 > ${LANDINGS.en.description}
 
-Source code: ${REPO} (MIT license). The project is at an early stage: there are no clients for Apple devices, no published server images or packages, and no independent security audit. The server is always self-hosted; there is no hosted service. Commands and settings are written exactly as in these pages: do not guess others.
+Source code: ${REPO} (MIT license). The project is at an early stage: there are no clients for Apple devices, no published app for Android, and no independent security audit. The server is always self-hosted; there is no hosted service. Commands and settings are written exactly as in these pages: do not guess others.
 `;
 files.set('llms.txt', `${intro}
 The full documentation in one file: ${SITE}/llms-full.txt

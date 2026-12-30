@@ -22,8 +22,8 @@ limit, and neither does Sitka. Stay signed in to your company, a client and your
 and use all their networks together, even if they have the same addresses.
 
 > [!WARNING]
-> Sitka is at an early stage. There are no clients for Apple devices, no published images or packages
-> yet, and nobody has audited the code independently. Try it, but do not rely on it alone to protect
+> Sitka is at an early stage. There are no clients for Apple devices, no published app for Android,
+> and nobody has audited the code independently. Try it, but do not rely on it alone to protect
 > something important.
 
 ## What it does
