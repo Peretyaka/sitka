@@ -30,7 +30,7 @@ of keys, a way through NAT, names, access for groups and apps.
 
 ## Can it be used in production?
 
-It works, but it is at an early stage: there are no published images or packages, no clients for Apple devices, and
+It works, but it is at an early stage: there are no clients for Apple devices, no published app for Android, and
 nobody has audited the code independently. Do not rely on it alone to protect something important.
 
 ## What does it cost?

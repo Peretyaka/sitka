@@ -68,10 +68,19 @@ printf '%s\n' 'ПАРОЛЬ' | docker compose run --rm -T --no-deps migrate \
 ## Під'єднати комп'ютер
 
 ```sh
-make desktop
-sudo dnf install ./.cache/desktop/release/bundle/rpm/*.rpm   # або apt install з каталогу deb
-sudo usermod -aG sitka $USER                                 # вийдіть із системи та зайдіть знову
+# Fedora
+sudo curl -fsSLo /etc/yum.repos.d/sitka.repo https://pkg.usesitka.com/sitka.repo
+sudo dnf install sitka-desktop
+
+# Debian, Ubuntu
+sudo curl -fsSLo /etc/apt/keyrings/sitka.asc https://pkg.usesitka.com/key.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/sitka.sources https://pkg.usesitka.com/sitka.sources
+sudo apt update && sudo apt install sitka-desktop
+
+sudo usermod -aG sitka $USER    # вийдіть із системи та зайдіть знову
 ```
+
+Windows: [Sitka-setup.exe](https://github.com/Peretyaka/sitka/releases/latest/download/Sitka-setup.exe).
 
 Відкрийте Sitka й введіть адресу сервера або скористайтеся командним рядком:
 

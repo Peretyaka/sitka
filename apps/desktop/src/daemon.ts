@@ -18,5 +18,10 @@ export async function call<K extends keyof Calls>(name: K, request: Request = {}
 
 export const openInBrowser = (url: string) => invoke('open_in_browser', { url });
 
+/** The version to update to. Always null on Linux, where the package manager updates the app. */
+export const findUpdate = () => invoke<string | null>('find_update');
+/** Installs it; the app closes and opens again. */
+export const installUpdate = () => invoke('install_update').catch((e) => { throw new Error(sentence(String(e))); });
+
 export interface TrayItem { id: string; label: string; up: boolean }
 export const setTray = (items: TrayItem[]) => invoke('set_tray', { items });

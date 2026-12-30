@@ -55,8 +55,12 @@ node_id() { api GET "/organizations/$ORG/nodes" | jq -er ".[] | select(.name == 
 offer() { retry node_id "$1"; api POST "/organizations/$ORG/routes" "{\"cidr\":\"$HOST/32\",\"node_id\":\"$(node_id "$1")\"}" >/dev/null; }
 
 step "install"
-sys "$(ls .cache/desktop/release/bundle/nsis/*-setup.exe)" /S
+NEW=$(ls .cache/desktop/release/bundle/nsis/*-setup.exe)
+VERSION=$(sed 's/.*_\(.*\)_x64.*/\1/' <<<"$NEW")
+installed() { sys reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Sitka' /v DisplayVersion | has -w "$1"; }
+sys "$(cygpath -w .cache/windows-old/setup.exe)" /S # an older version, see old.sh
 retry test -f "$APP/uninstall.exe"
+installed 0.0.1 || die "not the older version"
 running() { sys sc query sitkad | has RUNNING; }
 retry running
 sys sc qc sitkad | has '"C:\\Program Files\\Sitka\\sitkad.exe"' || die "the path of the service is not in quotes"
@@ -99,8 +103,35 @@ sys sc start sitkad >/dev/null
 address() { sys ipconfig | has 10.77.0.2; }
 retry address
 
+step "the app updates itself"
+OLD=$PWD/.cache/windows-old
+mkdir -p "$OLD/www" && cp "$NEW" "$OLD/www/setup.exe"
+(cd apps/desktop && pnpm tauri signer sign -f "$OLD/key" -p '' "$OLD/www/setup.exe" >/dev/null)
+offer_update() { # SIGNATURE
+  jq -n --arg v "$VERSION" --arg sig "$1" '{version: $v, platforms: {"windows-x86_64": {signature: $sig, url: "http://127.0.0.1:8099/setup.exe"}}}' >"$OLD/www/latest.json"
+}
+python -m http.server 8099 --bind 127.0.0.1 --directory "$(cygpath -w "$OLD/www")" >"$LOGS/updates" 2>&1 &
+export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333
+SIGNATURE=$(tr -d '\r\n' <"$OLD/www/setup.exe.sig")
+offer_update "$SIGNATURE"
+echo changed >>"$OLD/www/setup.exe"
+"$APP/sitka-desktop.exe" & app=$!
+node test/windows/click.mjs 9333 Update
+sleep 10
+installed 0.0.1 || die "installed a changed file"
+kill -0 $app || die "the app has closed because of a changed file"
+cp "$NEW" "$OLD/www/setup.exe"
+node test/windows/click.mjs 9333 Update
+retry installed "$VERSION"
+reopened() { sys tasklist | has sitka-desktop.exe; }
+retry reopened
+retry running
+retry "$APP/sitka.exe" accounts
+retry address
+sys taskkill /F /IM sitka-desktop.exe >/dev/null
+
 step "upgrade and uninstall"
-sys "$(ls .cache/desktop/release/bundle/nsis/*-setup.exe)" /S
+sys "$NEW" /S
 retry running
 retry "$APP/sitka.exe" accounts
 "$APP/sitka.exe" accounts | has acme || die "the upgrade lost the account"

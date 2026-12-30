@@ -16,7 +16,7 @@ android {
     namespace "org.sitka.mobile"
     buildFeatures { buildConfig true }
     defaultConfig {
-        applicationId "org.sitka.mobile"
+        applicationId "com.usesitka.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode major * 10000 + minor * 100 + patch

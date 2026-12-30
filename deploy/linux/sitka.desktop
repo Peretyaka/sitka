@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sitka
+Comment=WireGuard networks with several accounts at once
+Exec=sitka-desktop
+Icon=sitka-desktop
+StartupWMClass=sitka-desktop
+Terminal=false
+Categories=Network;Utility;

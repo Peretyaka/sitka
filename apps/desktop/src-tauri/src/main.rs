@@ -2,6 +2,7 @@
 
 mod daemon;
 mod tray;
+mod update;
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -55,19 +56,27 @@ fn show(app: &AppHandle) {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // Must be the first plugin. Starting the app again shows its window, which
         // also helps on desktops without a tray.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![call, open_in_browser, tray::set_tray])
-        .setup(|app| Ok(tray::create(app.handle())?))
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
-        .run(tauri::generate_context!())
-        .expect("cannot start the app");
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(windows)]
+    let app = app.plugin(tauri_plugin_updater::Builder::new().build());
+    app.invoke_handler(tauri::generate_handler![
+        call,
+        open_in_browser,
+        tray::set_tray,
+        update::find_update,
+        update::install_update
+    ])
+    .setup(|app| Ok(tray::create(app.handle())?))
+    .on_window_event(|window, event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+    })
+    .run(tauri::generate_context!())
+    .expect("cannot start the app");
 }

@@ -9,7 +9,7 @@ NODES="proxy coordinator api-public api-internal api-admin bob carol site"
 adb shell settings put global hide_error_dialogs 1
 . ./lib.sh
 SERVER=http://172.31.250.10 # the emulator reaches it through this computer
-APP=org.sitka.mobile
+APP=com.usesitka.app
 trap 'code=$?; [ $code = 0 ] || { shot failed; adb logcat -d -b crash | tail -n 40; adb logcat -d -s GoLog sitka ReactNativeJS ReactNative ActivityManager:W | tail -n 80; screen | tail -n 60; sitka bob status; }; (exit $code); finish' EXIT
 
 shot() { adb exec-out screencap -p > "$SHOTS/$1.png" || true; }
@@ -40,12 +40,12 @@ tap() { # text [number of the match, otherwise the last one]
   local x y rest; read -r x y rest <<<"$(screen | grep -F "$1" | sed -n "${2:-\$}p")"
   adb shell input tap "$x" "$y"
 }
-back_to_app() { adb shell am start -n $APP/.MainActivity >/dev/null; }
+back_to_app() { adb shell am start -n $APP/org.sitka.mobile.MainActivity >/dev/null; }
 
 step "install"
 adb install -r "$APK" >/dev/null
 adb shell settings put global device_name phone
-adb shell am start -n $APP/.MainActivity >/dev/null
+adb shell am start -n $APP/org.sitka.mobile.MainActivity >/dev/null
 retry shows "Welcome to Sitka"
 shot welcome
 

@@ -2,14 +2,31 @@
 
 ## The Linux app
 
-Building it takes only Docker, Node and pnpm. The package contains the app, the daemon with a systemd
-service and the CLI:
+Add the repository once, then Sitka is updated together with the system. There are packages for x86-64 and ARM64.
+
+Debian 12, Ubuntu 22.04 and later:
 
 ```sh
-pnpm install && make desktop
-sudo dnf install ./.cache/desktop/release/bundle/rpm/*.rpm   # or apt install, from the deb directory
-sudo usermod -aG sitka $USER                                 # then log out and back in
+sudo curl -fsSLo /etc/apt/keyrings/sitka.asc https://pkg.usesitka.com/key.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/sitka.sources https://pkg.usesitka.com/sitka.sources
+sudo apt update && sudo apt install sitka-desktop
 ```
+
+Fedora:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/sitka.repo https://pkg.usesitka.com/sitka.repo
+sudo dnf install sitka-desktop
+```
+
+Then join the group `sitka`, log out and back in:
+
+```sh
+sudo usermod -aG sitka $USER
+```
+
+`sitka-desktop` is the app, and it brings `sitka`: the daemon with a systemd service and the CLI. On a server without a
+screen install only `sitka`. An update restarts the daemon, so networks disconnect for a moment.
 
 Members of the group `sitka` control all accounts on this computer. A closed window goes to the tray (GNOME
 needs the AppIndicator extension for the icon; starting the app again also shows the window). Networks work
@@ -19,10 +36,12 @@ Names such as `git.office` need systemd-resolved. `sitka status` tells you if it
 
 ## The Windows app
 
-There are no published packages yet. Every run of the checks on GitHub builds an installer: open the latest
-one under [Actions](https://github.com/Peretyaka/sitka/actions/workflows/ci.yml) and download the artifact
-`sitka-windows`. It is not signed, so Windows warns about an unknown publisher. To build it yourself, use Git
-Bash with Go, Node, pnpm and Rust: `pnpm install && deploy/windows/build.sh`.
+Windows 10 or 11 on x86-64: download [Sitka-setup.exe](https://github.com/Peretyaka/sitka/releases/latest/download/Sitka-setup.exe).
+It has no publisher's certificate yet, so Windows warns about an unknown publisher: choose **More info**, then
+**Run anyway**. The checksums are in `SHA256SUMS` of the [release](https://github.com/Peretyaka/sitka/releases/latest).
+
+The app looks for a new version by itself and shows the button **Update**. It installs only files that are signed with the
+key of the project. Networks disconnect for a few seconds during the update.
 
 The installer adds the app, the service `sitkad` and the CLI, `C:\Program Files\Sitka\sitka.exe`.
 
@@ -34,8 +53,8 @@ The installer adds the app, the service `sitkad` and the CLI, `C:\Program Files\
 
 ## The Android app
 
-Android 8 or later. Like the Windows installer, the file is built by every run of the checks on GitHub: the
-artifact `sitka-android`. Every build is signed with a new temporary key, so Android refuses to install it over
+Android 8 or later. There is no published app yet. Every run of the checks on GitHub builds a file: open the latest one
+under [Actions](https://github.com/Peretyaka/sitka/actions/workflows/ci.yml) and download the artifact `sitka-android`. Every build is signed with a new temporary key, so Android refuses to install it over
 another one: remove the old app first and sign in again. To build it yourself you need Go, a JDK, Node, pnpm and
 the Android SDK with the NDK:
 
@@ -53,24 +72,28 @@ cd apps/mobile/android && ./gradlew assembleRelease
 ## The command line
 
 ```sh
-make cli
-sudo bin/sitkad                                  # the daemon: accounts, keys, tunnels
-sudo bin/sitka login https://vpn.example.com     # sign in with a browser; repeat for other accounts
-sudo bin/sitka networks                          # networks of all accounts
-sudo bin/sitka up office                         # other networks stay connected
-sudo bin/sitka status
+sitka login https://vpn.example.com     # sign in with a browser; repeat for other accounts
+sitka networks                          # networks of all accounts
+sitka up office                         # other networks stay connected
+sitka status
 ```
 
 If networks of several servers have the same name, use `server/organization/name`, for example
 `sitka up vpn.example.com/acme/office`. A name of a device that means different devices in two networks is
 not answered at all.
 
-To work without `sudo`, create the group `sitka` before you start the daemon and add yourself to it. An
+## Building from source
+
+With Docker, Node and pnpm, `pnpm install && make desktop` makes the Linux packages in `.cache/packages`, and `make cli`
+only `bin/sitkad` and `bin/sitka`. For the Windows installer use Git Bash with Go, Node, pnpm and Rust:
+`pnpm install && deploy/windows/build.sh`.
+
+If you run the daemon without the package, create the group `sitka` before you start it and add yourself to it. An
 example of a systemd service: [`deploy/linux/sitkad.service`](../deploy/linux/sitkad.service).
 
 ## Servers
 
-A server without a person connects with a key from **Server keys** in the admin panel:
+Install the package `sitka`. A server without a person connects with a key from **Server keys** in the admin panel:
 `sitka enroll https://vpn.example.com`, then `sitka up NETWORK`. In a container, set `SITKA_SERVER` and
 `SITKA_KEY`.
 

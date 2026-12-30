@@ -1,5 +1,6 @@
 # A tag such as v1.2.3 builds the clients and puts them into a draft release, which a
-# person checks and publishes. Started by hand or by a change of this file, it only builds.
+# person checks and publishes; then packages.yml updates the repositories. Started by hand
+# or by a change of this file, it only builds, without the keys.
 name: Release
 on:
   push: {tags: ['v*']}
@@ -42,7 +43,7 @@ jobs:
             export SITKA_KEYSTORE=$RUNNER_TEMP/sitka.keystore
             base64 -d <<<"$KEYSTORE" >"$SITKA_KEYSTORE"
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::a release needs the secrets ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD"; exit 1
+            echo "::warning::this release has no Android app: add the secrets ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD"; exit
           fi
           mkdir out && cd apps/mobile/android
           ./gradlew --no-daemon assembleRelease bundleRelease "-PsitkaVersion=$VERSION"
@@ -50,7 +51,7 @@ jobs:
           mv app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/sitka-$VERSION.aab"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner" verify --print-certs "$GITHUB_WORKSPACE/out/sitka-$VERSION.apk"
       - uses: actions/upload-artifact@v7
-        with: {name: release-android, path: out, retention-days: 14}
+        with: {name: release-android, path: out, retention-days: 14, if-no-files-found: ignore}
 
   windows:
     needs: version
@@ -67,14 +68,27 @@ jobs:
       - uses: actions/setup-node@v7
         with: {node-version: 22, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - run: deploy/windows/build.sh # not signed yet
-      - run: ls -l ".cache/desktop/release/bundle/nsis/Sitka_${VERSION}_x64-setup.exe"
+      - name: Installer # for Windows itself it is not signed yet, only for the updater
+        env: {KEY: "${{ secrets.WINDOWS_UPDATES_KEY }}"}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ -n "$KEY" ] || { echo "::error::a release needs the secret WINDOWS_UPDATES_KEY"; exit 1; }
+            export TAURI_SIGNING_PRIVATE_KEY=$KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
+          fi
+          deploy/windows/build.sh
+          mkdir out && cp ".cache/desktop/release/bundle/nsis/Sitka_${VERSION}_x64-setup.exe" out/Sitka-setup.exe
+          [ "$GITHUB_REF_TYPE" != tag ] || cp ".cache/desktop/release/bundle/nsis/Sitka_${VERSION}_x64-setup.exe.sig" out/Sitka-setup.exe.sig
       - uses: actions/upload-artifact@v7
-        with: {name: release-windows, path: .cache/desktop/release/bundle/nsis/*.exe, retention-days: 14}
+        with: {name: release-windows, path: out, retention-days: 14}
 
   linux:
     needs: version
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-latest}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env: {VERSION: "${{ needs.version.outputs.version }}"}
     steps:
@@ -83,10 +97,18 @@ jobs:
       - uses: actions/setup-node@v7
         with: {node-version: 22, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - run: make desktop "VERSION=$VERSION"
-      - run: mkdir out && cp .cache/desktop/release/bundle/{deb/*"$VERSION"*.deb,rpm/*"$VERSION"*.rpm} out/
+      - name: Packages
+        env: {KEY: "${{ secrets.LINUX_PACKAGES_KEY }}"}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ -n "$KEY" ] || { echo "::error::a release needs the secret LINUX_PACKAGES_KEY"; exit 1; }
+            export GPG_KEY=$RUNNER_TEMP/key
+            (umask 077 && printf '%s\n' "$KEY" >"$GPG_KEY")
+          fi
+          make desktop "VERSION=$VERSION"
+          rm -f "$RUNNER_TEMP/key"
       - uses: actions/upload-artifact@v7
-        with: {name: release-linux, path: out, retention-days: 14}
+        with: {name: "release-linux-${{ matrix.arch }}", path: .cache/packages, include-hidden-files: true, retention-days: 14}
 
   draft:
     if: github.ref_type == 'tag'
@@ -98,5 +120,10 @@ jobs:
         with: {pattern: release-*, path: files, merge-multiple: true}
       - env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
         run: |
-          cd files && sha256sum * >/tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
+          cd files
+          url=https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Sitka-setup.exe
+          jq -n --arg v "${GITHUB_REF_NAME#v}" --arg url "$url" --rawfile sig Sitka-setup.exe.sig --arg date "$(date -u +%FT%TZ)" \
+            '{version: $v, pub_date: $date, platforms: {"windows-x86_64": {signature: ($sig | rtrimstr("\n")), url: $url}}}' >latest.json
+          rm Sitka-setup.exe.sig
+          sha256sum * >/tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes *

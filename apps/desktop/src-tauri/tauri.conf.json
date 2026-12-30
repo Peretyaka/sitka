@@ -2,7 +2,7 @@
   "productName": "Sitka",
   "mainBinaryName": "sitka-desktop",
   "version": "0.1.0",
-  "identifier": "org.sitka.desktop",
+  "identifier": "com.usesitka.desktop",
   "build": { "frontendDist": "../dist", "devUrl": "http://localhost:1420", "beforeBuildCommand": "pnpm web", "beforeDevCommand": "pnpm dev" },
   "app": {
     "windows": [{ "title": "Sitka", "width": 860, "height": 620, "minWidth": 640, "minHeight": 420 }],
@@ -10,30 +10,8 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "rpm"],
     "category": "Utility",
     "shortDescription": "WireGuard networks with several accounts at once",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
-    "linux": {
-      "deb": {
-        "section": "net",
-        "files": {
-          "/usr/bin/sitka": "../../../bin/sitka",
-          "/usr/bin/sitkad": "../../../bin/sitkad",
-          "/usr/lib/systemd/system/sitkad.service": "../../../deploy/linux/sitkad.service"
-        },
-        "postInstallScript": "linux/postinst.sh",
-        "preRemoveScript": "linux/prerm.sh"
-      },
-      "rpm": {
-        "files": {
-          "/usr/bin/sitka": "../../../bin/sitka",
-          "/usr/bin/sitkad": "../../../bin/sitkad",
-          "/usr/lib/systemd/system/sitkad.service": "../../../deploy/linux/sitkad.service"
-        },
-        "postInstallScript": "linux/postinst.sh",
-        "preRemoveScript": "linux/prerm.sh"
-      }
-    }
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"]
   }
 }
