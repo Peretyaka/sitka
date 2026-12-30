@@ -46,10 +46,12 @@ export class DeviceController {
       .where('secret_hash', '=', hash).where('expires_at', '>', new Date()).executeTakeFirst();
     if (waiting && !waiting.user_id) return { pending: true };
     const done = waiting && await this.db.deleteFrom('device_signins').where('secret_hash', '=', hash)
-      .returning(['user_id', 'device_name']).executeTakeFirst();
+      .returning(['user_id', 'device_name', 'provider_id']).executeTakeFirst();
     const user = done?.user_id && await findUser(this.db, { id: done.user_id });
     if (!user) throw new NotFoundException('the sign-in request has expired');
-    return { token: await openSession(this.db, user, done.device_name), user };
+    const provider = done.provider_id === null ? undefined : await this.db.selectFrom('identity_providers').select('session_days')
+      .where('id', '=', done.provider_id).executeTakeFirstOrThrow(() => new NotFoundException('the sign-in request has expired'));
+    return { token: await openSession(this.db, user, done.device_name, provider?.session_days), user };
   }
 
   @Get('device/:code')
@@ -64,7 +66,7 @@ export class DeviceController {
   async approve(@Req() req: Request, @Param('code') code: string, @Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
     await this.pending(code);
     const user = await checkCredentials(this.db, 'public', req, input);
-    if (!await this.confirm(normalize(code), user)) throw new NotFoundException('the sign-in request has expired');
+    if (!await this.confirm(normalize(code), user, null)) throw new NotFoundException('the sign-in request has expired');
     return {};
   }
 
@@ -83,12 +85,12 @@ export class DeviceController {
   async callback(@Req() req: Request, @Res() res: Response) {
     let page = '/';
     try {
-      const { user, userCode } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res, (code) => { if (!code) page = '/account/'; });
+      const { user, userCode, providerId } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res, (code) => { if (!code) page = '/account/'; });
       if (!userCode) {
         await openWebSession(this.db, user, res, this.baseUrls.secure(req));
         return res.redirect(`${this.baseUrls.of(req)}${page}`);
       }
-      if (!await this.confirm(userCode, user)) throw new SsoError('expired');
+      if (!await this.confirm(userCode, user, providerId)) throw new SsoError('expired');
       res.redirect(`${this.baseUrls.of(req)}/?done=1`);
     } catch (error) {
       if (!(error instanceof SsoError)) throw error;
@@ -109,8 +111,9 @@ export class DeviceController {
     return row;
   }
 
-  private async confirm(code: string, user: User) {
-    const row = await this.db.updateTable('device_signins').set({ user_id: user.id })
+  /** `provider` is null after a password. */
+  private async confirm(code: string, user: User, provider: string | null) {
+    const row = await this.db.updateTable('device_signins').set({ user_id: user.id, provider_id: provider })
       .where('user_code', '=', code).where('user_id', 'is', null).where('expires_at', '>', new Date())
       .returning('user_code').executeTakeFirst();
     return row !== undefined;

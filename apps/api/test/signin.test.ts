@@ -116,6 +116,18 @@ test('sign-in through providers', async () => {
   assert.equal(dana.location, 'http://app.test/?done=1');
   assert.equal(dana.result.user.email, 'dana@example.com');
 
+  // The provider decides how long a device stays signed in; a password gives 90 days.
+  const days = async (token: string) => {
+    const { expires_at } = await owner.selectFrom('sessions').select('expires_at')
+      .where('token_hash', '=', createHash('sha256').update(token).digest()).executeTakeFirstOrThrow();
+    return Math.round((expires_at.getTime() - Date.now()) / (24 * 3600_000));
+  };
+  assert.equal(await days(dana.result.token), 90);
+  for (const session_days of [0, 91, 1.5]) await call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { session_days }, 400);
+  assert.equal((await call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { session_days: 7 })).session_days, 7);
+  assert.equal(await days((await signIn()).result.token), 7);
+  assert.equal(await days(await login('root@example.com')), 90);
+
   person = { sub: 'd1', email: 'eve@example.com', email_verified: true };
   assert.equal((await signIn()).result.user.email, 'dana@example.com'); // the identity decides, not the address
   person = { sub: 'd2', email: 'dana@example.com', email_verified: true };

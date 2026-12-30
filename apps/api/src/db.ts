@@ -13,7 +13,7 @@ interface StateTable {
 interface AttemptTable { key: string; count: number; resets_at: Date }
 export interface ProviderTable {
   id: Generated<string>; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; client_secret: string;
-  trust_email: Generated<boolean>; enabled: Generated<boolean>;
+  trust_email: Generated<boolean>; enabled: Generated<boolean>; session_days: Generated<number>;
 }
 
 export interface Database {
@@ -29,7 +29,7 @@ export interface Database {
   admin_attempts: AttemptTable;
   identity_providers: ProviderTable;
   user_identities: { provider_id: string; subject: string; user_id: string };
-  device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; expires_at: Date };
+  device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; provider_id: string | null; expires_at: Date };
   admin_totp: { user_id: string; secret: string; confirmed: Generated<boolean>; last_step: Generated<string | number> };
   removed_keys: { network_id: string; public_key: string };
   organizations: { id: Generated<string>; name: string };

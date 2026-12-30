@@ -12,7 +12,8 @@ import { clientKey, limited, type Contour } from './limit.js';
 
 export interface User { id: string; email: string; name: string; is_platform_admin: boolean }
 
-const CLIENT_TTL_MS = 90 * 24 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+const CLIENT_TTL_DAYS = 90;
 const ADMIN_TTL_MS = 12 * 3600_000;
 const WEB_TTL_MS = 3600_000;
 const ADMIN_COOKIE = 'sitka_admin';
@@ -62,8 +63,8 @@ function setCookie(res: Response, name: string, token: string, ttl: number, secu
 }
 
 /** `name` is what the person will see in the list of their devices. */
-export async function openSession(db: Db, user: User, name: string) {
-  const { token, row } = newSession(user, CLIENT_TTL_MS);
+export async function openSession(db: Db, user: User, name: string, days = CLIENT_TTL_DAYS) {
+  const { token, row } = newSession(user, days * DAY_MS);
   await db.insertInto('sessions').values({ ...row, name }).execute();
   return token;
 }
