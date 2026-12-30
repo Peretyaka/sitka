@@ -110,7 +110,7 @@ export function Providers() {
     <>
       <p>Register an application with the service, then add it here. Redirect addresses to allow there:</p>
       <ul>{data?.settings.callbacks.map((url) => <li key={url}><code>{url}</code></li>)}</ul>
-      <p className="muted">These services confirm who people are, so add only ones you trust. People still have to be added as members first.</p>
+      <p className="muted">These services confirm who people are, so add only ones you trust. People have to be added as members first, unless <b>Groups of services</b> let them in.</p>
       <Alert>{error}</Alert>
       <Form className="card row" onSubmit={({ trust_email, recheck, session_days, ...values }) => change('POST', '/platform/providers', { ...values, kind, trust_email: trust_email === 'on', recheck: recheck === 'on', session_days: Number(session_days) })}>
         <label>Service

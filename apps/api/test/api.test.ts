@@ -116,6 +116,7 @@ test('public and admin surfaces are separate', async () => {
   for (const statement of [
     sql`SELECT 1 FROM admin_sessions`, sql`DELETE FROM networks`, sql`INSERT INTO organizations (name) VALUES ('x')`,
     sql`UPDATE users SET is_platform_admin = true`, sql`SELECT 1 FROM admin_totp`, sql`UPDATE identity_providers SET enabled = true`, sql`INSERT INTO network_users SELECT * FROM network_users`,
+    sql`INSERT INTO group_members SELECT * FROM group_members`, sql`DELETE FROM provider_rules`,
   ]) await assert.rejects(statement.execute(publicDb), /permission denied/);
 });
 

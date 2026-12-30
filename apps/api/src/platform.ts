@@ -19,15 +19,21 @@ const providerInput = z.object({
   client_id: z.string().trim().min(1).max(500), client_secret: z.string().trim().min(1).max(2000),
   trust_email: z.boolean().default(false), session_days: z.int().min(1).max(90).default(90),
   place: z.enum(['client', 'admin', 'both']).default('both'), recheck: z.boolean().default(false),
+  create_accounts: z.boolean().default(false),
 });
 // The kind and issuer are fixed: known identities belong to them.
 const providerPatch = z.object({
   name, client_id: providerInput.shape.client_id, client_secret: providerInput.shape.client_secret,
   trust_email: z.boolean(), enabled: z.boolean(), session_days: providerInput.shape.session_days.unwrap(),
-  place: providerInput.shape.place.unwrap(), recheck: z.boolean(),
+  place: providerInput.shape.place.unwrap(), recheck: z.boolean(), create_accounts: z.boolean(),
 }).partial().refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
 
-const PROVIDER = ['id', 'kind', 'name', 'issuer', 'client_id', 'trust_email', 'enabled', 'session_days', 'place', 'recheck'] as const; // never the secret
+const ruleInput = z.object({
+  provider_id: z.uuid(), external: z.string().trim().min(1).max(500), organization_id: z.uuid(),
+  role: z.enum(['admin', 'member']).optional(), group_id: z.uuid().optional(),
+}).refine((rule) => (rule.role === undefined) !== (rule.group_id === undefined), 'needs either role or group_id');
+
+const PROVIDER = ['id', 'kind', 'name', 'issuer', 'client_id', 'trust_email', 'enabled', 'session_days', 'place', 'recheck', 'create_accounts'] as const; // never the secret
 
 @Injectable()
 class PlatformGuard implements CanActivate {
@@ -151,6 +157,46 @@ export class PlatformController {
       const provider = await tx.deleteFrom('identity_providers').where('id', '=', id).returning(PROVIDER).executeTakeFirst();
       if (!provider) throw new NotFoundException('not found');
       await audit(tx, user, null, 'provider.delete', provider);
+    });
+    return {};
+  }
+
+  /** Groups of all organizations, to choose from in rules. */
+  @Get('groups') groups() {
+    return this.db.selectFrom('groups').select(['id', 'organization_id', 'name']).orderBy('name').execute();
+  }
+
+  @Get('rules') rules() {
+    return this.db.selectFrom('provider_rules').innerJoin('identity_providers', 'identity_providers.id', 'provider_id')
+      .innerJoin('organizations', 'organizations.id', 'provider_rules.organization_id').leftJoin('groups', 'groups.id', 'group_id')
+      .select(['provider_rules.id', 'identity_providers.name as provider', 'external', 'organizations.name as organization', 'role', 'groups.name as group'])
+      .orderBy('provider').orderBy('external').orderBy('organization').execute();
+  }
+
+  @Post('rules')
+  createRule(@CurrentUser() user: User, @Body(new Validate(ruleInput)) input: z.infer<typeof ruleInput>) {
+    return this.db.transaction().execute(async (tx) => {
+      const provider = await tx.selectFrom('identity_providers').select('kind').where('id', '=', input.provider_id).executeTakeFirst();
+      if (!provider) throw new NotFoundException('not found');
+      if (provider.kind !== 'oidc') throw new BadRequestException('this service does not tell groups');
+      await tx.selectFrom('organizations').select('id').where('id', '=', input.organization_id).forUpdate().execute();
+      // Two services would take the same group away from each other's people.
+      const other = input.role !== 'member' && await tx.selectFrom('provider_rules').select('id').where('provider_id', '!=', input.provider_id)
+        .where('organization_id', '=', input.organization_id)
+        .where((eb) => (input.role ? eb('role', '=', input.role) : eb('group_id', '=', input.group_id!))).executeTakeFirst();
+      if (other) throw new ConflictException('another sign-in service already manages it');
+      const rule = await tx.insertInto('provider_rules').values(input).returningAll().executeTakeFirstOrThrow();
+      await audit(tx, user, input.organization_id, 'rule.create', rule);
+      return rule;
+    });
+  }
+
+  @Delete('rules/:id')
+  async deleteRule(@CurrentUser() user: User, @Param('id') id: string) {
+    await this.db.transaction().execute(async (tx) => {
+      const rule = await tx.deleteFrom('provider_rules').where('id', '=', id).returningAll().executeTakeFirst();
+      if (!rule) throw new NotFoundException('not found');
+      await audit(tx, user, rule.organization_id, 'rule.delete', rule);
     });
     return {};
   }
