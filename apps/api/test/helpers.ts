@@ -15,6 +15,7 @@ import { totpPlace, unseal } from '../src/secrets.js';
 import { currentStep, totp } from '../src/totp.js';
 
 export const password = 'correct-horse';
+process.env.CONNECTION_LOG_STDOUT = 'false';
 process.env.SECRETS_KEY = 'a key that only the tests use, not a secret';
 export const ownerUrl = requireEnv('TEST_DATABASE_URL'); // tests need a disposable database
 const as = (user: string) => Object.assign(new URL(ownerUrl), { username: user, password: user }).href;
@@ -71,7 +72,7 @@ export function setup(ready = () => {}) {
     await migrate(ownerUrl, roles);
     await migrate(ownerUrl, roles); // must be repeatable
     [owner, publicDb, adminDb] = [connect(ownerUrl), connect(as('sitka_public')), connect(as('sitka_admin'))];
-    await sql`TRUNCATE users, organizations, audit_log, attempts, admin_attempts, identity_providers CASCADE`.execute(owner);
+    await sql`TRUNCATE users, organizations, audit_log, connection_log, attempts, admin_attempts, identity_providers CASCADE`.execute(owner);
     await createAdmin(owner, 'root@example.com', password, 'acme');
     feed = new ChangeFeed(as('sitka_public'));
     const options = { baseUrl: 'http://app.test' };

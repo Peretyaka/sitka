@@ -1,12 +1,13 @@
 import {
   Body, ConflictException, Controller, Delete, ForbiddenException, Get, Inject, NotFoundException,
-  Param, Post, Put, UseGuards,
+  Param, Post, Put, Query, UseGuards,
 } from '@nestjs/common';
 import { sql, type AnyColumn } from 'kysely';
 import { z } from 'zod';
 import { AdminLoginController, SecondFactorController } from './admin-auth.js';
 import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, email, hashPassword, newPassword, type User } from './auth.js';
+import { listConnections, page } from './connections.js';
 import { DB, type Database, type Db, type Role } from './db.js';
 import { networkNames } from './dns.js';
 import { Validate } from './http.js';
@@ -215,6 +216,16 @@ export class OrganizationController {
   @Delete('organizations/:org/:kind/:owner/:member')
   unlink(@CurrentUser() u: User, @Param('org') org: string, @Param('kind') kind: string, @Param('owner') owner: string, @Param('member') member: string) {
     return this.setLink(u, org, kind, owner, member, false);
+  }
+
+  /** Connections to networks of the organization, and sign-ins of its members. */
+  @Get('organizations/:org/connections')
+  async connections(@CurrentUser() user: User, @Param('org') org: string, @Query(new Validate(page)) query: z.infer<typeof page>) {
+    await managerRole(this.db, user, org);
+    return listConnections(this.db, query, (q) => q.where((eb) => eb.or([
+      eb('organization_id', '=', org),
+      eb.and([eb('organization_id', 'is', null), eb('user_id', 'in', eb.selectFrom('organization_members').select('user_id').where('organization_id', '=', org))]),
+    ])));
   }
 
   @Get('organizations/:org/audit') async auditLog(@CurrentUser() user: User, @Param('org') org: string) {

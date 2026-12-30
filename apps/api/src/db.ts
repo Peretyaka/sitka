@@ -60,6 +60,10 @@ export interface Database {
     id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string;
     action: string; details: ColumnType<unknown, string>;
   };
+  connection_log: {
+    id: Generated<string>; at: Generated<Date>; event: 'sign_in' | 'connect'; ok: boolean; reason: string | null; user_id: string | null;
+    who: string; device: string; organization_id: string | null; network: string | null; address: string | null;
+  };
   network_access: { network_id: string; user_id: string };
   active_nodes: { id: string; network_id: string; name: string; user_email: string | null; public_key: string; ip: string; gateway_id: string | null; endpoint: string | null; exit: boolean; domains_slot: number | null };
 }

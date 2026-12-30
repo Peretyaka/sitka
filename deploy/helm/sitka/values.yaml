@@ -41,8 +41,11 @@ api:
   public: {replicas: 1, resources: {}}
   internal: {replicas: 1, resources: {}}
   admin: {replicas: 1, resources: {}}
-  # How many proxies in front of api-public add X-Forwarded-For (an Ingress is one).
+  # How many proxies in front of api-public and the coordinator add X-Forwarded-For (an Ingress is one).
   proxies: 1
+
+# Sign-ins and connections: how many days to keep them, and whether to print them as JSON lines too.
+connectionLog: {days: 90, stdout: true}
 
 coordinator:
   resources: {}

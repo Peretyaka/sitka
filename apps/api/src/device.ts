@@ -2,12 +2,13 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { checkCredentials, credentials, findUser, hashToken, openSession, openWebSession, type User } from './auth.js';
+import { credentials, findUser, hashToken, openSession, openWebSession, type User } from './auth.js';
+import { checkPassword, signedIn, signInRefused } from './connections.js';
 import { DB, type Db } from './db.js';
 import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
 import { seal, signinPlace, unseal } from './secrets.js';
-import { beginSso, finishSso, listProviders, SsoError } from './sso.js';
+import { beginSso, finishSso, listProviders, SsoError, type SsoFailure } from './sso.js';
 
 const TTL_MS = 10 * 60_000;
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels: codes do not form words
@@ -18,6 +19,14 @@ const ssoInput = z.object({ provider: z.uuid() });
 
 const newCode = () => Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
 const normalize = (code: string) => code.toUpperCase().replace(/[^A-Z]/g, '');
+/** How the log calls sign-ins to the page where people manage their account. */
+export const ACCOUNT_PAGE = 'account page';
+
+const SSO_REASONS: Record<SsoFailure, string> = {
+  expired: 'expired', provider: 'the sign-in service refused or did not answer', email: 'the email address is not confirmed',
+  no_account: 'no account', other_identity: 'linked to a different identity', not_admin: 'not an administrator',
+};
+
 const show = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
 /**
@@ -41,7 +50,7 @@ export class DeviceController {
 
   /** Polled by the device until a person approves the request. */
   @Post('device/token') @HttpCode(200)
-  async token(@Body(new Validate(tokenInput)) input: z.infer<typeof tokenInput>) {
+  async token(@Req() req: Request, @Body(new Validate(tokenInput)) input: z.infer<typeof tokenInput>) {
     const hash = hashToken(input.secret);
     const waiting = await this.db.selectFrom('device_signins').select('user_id')
       .where('secret_hash', '=', hash).where('expires_at', '>', new Date()).executeTakeFirst();
@@ -56,7 +65,9 @@ export class DeviceController {
       provider_id: provider.id, session_days: provider.session_days,
       refresh_token: done.refresh_token === null ? undefined : unseal(done.refresh_token, signinPlace(done.user_code)).toString(),
     };
-    return { token: await openSession(this.db, user, done.device_name, origin), user };
+    const token = await openSession(this.db, user, done.device_name, origin);
+    await signedIn(this.db, req, user, done.device_name);
+    return { token, user };
   }
 
   @Get('device/:code')
@@ -69,8 +80,8 @@ export class DeviceController {
 
   @Post('device/:code/approve') @HttpCode(200)
   async approve(@Req() req: Request, @Param('code') code: string, @Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
-    await this.pending(code);
-    const user = await checkCredentials(this.db, 'public', req, input);
+    const { device_name } = await this.pending(code);
+    const user = await checkPassword(this.db, req, input, device_name);
     if (!await this.confirm(normalize(code), user, null)) throw new NotFoundException('the sign-in request has expired');
     return {};
   }
@@ -93,12 +104,15 @@ export class DeviceController {
       const { user, userCode, providerId, refreshToken } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res, (code) => { if (!code) page = '/account/'; });
       if (!userCode) {
         await openWebSession(this.db, user, res, this.baseUrls.secure(req));
+        await signedIn(this.db, req, user, ACCOUNT_PAGE);
         return res.redirect(`${this.baseUrls.of(req)}${page}`);
       }
       if (!await this.confirm(userCode, user, providerId, refreshToken)) throw new SsoError('expired');
       res.redirect(`${this.baseUrls.of(req)}/?done=1`);
     } catch (error) {
       if (!(error instanceof SsoError)) throw error;
+      // Anybody can cause this one without limits, and it says nothing.
+      if (error.reason !== 'expired') await signInRefused(this.db, req, error.email.toLowerCase(), page === '/' ? 'a new device' : ACCOUNT_PAGE, SSO_REASONS[error.reason]);
       res.redirect(`${this.baseUrls.of(req)}${page}?error=${error.reason}`);
     }
   }

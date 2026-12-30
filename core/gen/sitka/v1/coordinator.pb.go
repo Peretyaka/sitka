@@ -735,9 +735,11 @@ func (*ConnectResponse_Snapshot) isConnectResponse_Message() {}
 func (*ConnectResponse_Signal) isConnectResponse_Message() {}
 
 type AuthenticateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	NodeId        string                 `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Token  string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	NodeId string                 `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Where the client connects from. Empty: a repeated check, not a new connection.
+	Address       string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -782,6 +784,13 @@ func (x *AuthenticateRequest) GetToken() string {
 func (x *AuthenticateRequest) GetNodeId() string {
 	if x != nil {
 		return x.NodeId
+	}
+	return ""
+}
+
+func (x *AuthenticateRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
 	}
 	return ""
 }
@@ -1087,10 +1096,11 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\x05relay\x18\x01 \x01(\v2\x0f.sitka.v1.RelayH\x00R\x05relay\x127\n" +
 	"\bsnapshot\x18\x02 \x01(\v2\x19.sitka.v1.NetworkSnapshotH\x00R\bsnapshot\x12*\n" +
 	"\x06signal\x18\x03 \x01(\v2\x10.sitka.v1.SignalH\x00R\x06signalB\t\n" +
-	"\amessage\"D\n" +
+	"\amessage\"^\n" +
 	"\x13AuthenticateRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x17\n" +
-	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"\x8f\x01\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\"\x8f\x01\n" +
 	"\x14AuthenticateResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +

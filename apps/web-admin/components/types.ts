@@ -9,6 +9,9 @@ export interface Route { id: string; cidr: string; node: string; network: string
 export interface Site { id: string; domain: string; node: string; network: string }
 export interface DnsRecord { id: string; name: string; ip: string; network: string }
 export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
+export interface Connection {
+  id: string; at: string; event: 'sign_in' | 'connect'; ok: boolean; reason: string | null; who: string; device: string; network: string | null; address: string | null;
+}
 export interface PlatformUser {
   id: string; email: string; name: string; is_platform_admin: boolean; disabled_at: string | null; has_password: boolean; has_mfa: boolean;
 }

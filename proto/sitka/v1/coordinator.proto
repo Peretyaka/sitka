@@ -110,6 +110,8 @@ message ConnectResponse {
 message AuthenticateRequest {
   string token = 1;
   string node_id = 2;
+  // Where the client connects from. Empty: a repeated check, not a new connection.
+  string address = 3;
 }
 
 message AuthenticateResponse {

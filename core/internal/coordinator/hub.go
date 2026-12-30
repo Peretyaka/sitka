@@ -6,7 +6,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +40,8 @@ var (
 type Hub struct {
 	access sitkav1connect.AccessServiceClient
 	relay  func(nodeID string) (*pb.Relay, error)
+	// Proxies is how many proxies in front add X-Forwarded-For.
+	Proxies int
 
 	mu       sync.Mutex
 	networks map[string]*network
@@ -71,6 +77,26 @@ func NewHub(access sitkav1connect.AccessServiceClient, relay func(string) (*pb.R
 	return &Hub{access: access, relay: relay, networks: map[string]*network{}}
 }
 
+// clientAddress finds where a client connects from. Only the entries of X-Forwarded-For that
+// our own proxies have added can be trusted.
+func clientAddress(header http.Header, peer string, proxies int) string {
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
+	}
+	var hops []string
+	for _, v := range strings.Split(strings.Join(header.Values("X-Forwarded-For"), ","), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			hops = append(hops, v)
+		}
+	}
+	hops = append(hops, peer)
+	ip, err := netip.ParseAddr(hops[max(0, len(hops)-1-proxies)])
+	if err != nil {
+		return peer
+	}
+	return ip.Unmap().WithZone("").String()
+}
+
 // Connect implements CoordinatorService.
 func (h *Hub) Connect(ctx context.Context, stream *connect.BidiStream[pb.ConnectRequest, pb.ConnectResponse]) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -102,7 +128,9 @@ func (h *Hub) Connect(ctx context.Context, stream *connect.BidiStream[pb.Connect
 	if hello == nil {
 		return errHello
 	}
-	auth, err := h.access.Authenticate(ctx, connect.NewRequest(&pb.AuthenticateRequest{Token: hello.Token, NodeId: hello.NodeId}))
+	auth, err := h.access.Authenticate(ctx, connect.NewRequest(&pb.AuthenticateRequest{
+		Token: hello.Token, NodeId: hello.NodeId, Address: clientAddress(stream.RequestHeader(), stream.Peer().Addr, h.Proxies),
+	}))
 	if err != nil {
 		return public(err)
 	}

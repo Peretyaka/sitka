@@ -43,6 +43,9 @@ spec:
             {{- if ne $part "internal" }}
             {{- include "sitka.secretEnv" (list $ "SECRETS_KEY" "secrets-key") | nindent 12 }}
             {{- end }}
+            {{- if ne $part "admin" }}
+            - {name: CONNECTION_LOG_STDOUT, value: {{ $.Values.connectionLog.stdout | quote }}}
+            {{- end }}
             {{- if eq $part "public" }}
             - {name: BASE_URL, value: {{ include "sitka.publicUrl" $ | quote }}}
             - {name: WEB_ROOT, value: web/auth}
@@ -51,6 +54,7 @@ spec:
             - {name: BASE_URL, value: {{ $.Values.adminUrl | quote }}}
             - {name: PUBLIC_URL, value: {{ include "sitka.publicUrl" $ | quote }}}
             - {name: WEB_ROOT, value: web/admin}
+            - {name: CONNECTION_LOG_DAYS, value: {{ $.Values.connectionLog.days | quote }}}
             {{- else }}
             {{- include "sitka.secretEnv" (list $ "INTERNAL_SECRET" "internal-secret") | nindent 12 }}
             {{- end }}

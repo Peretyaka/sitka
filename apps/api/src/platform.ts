@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Inject, Injectable,
-  NotFoundException, Param, Patch, Post, Put, UseGuards, type CanActivate, type ExecutionContext,
+  NotFoundException, Param, Patch, Post, Put, Query, UseGuards, type CanActivate, type ExecutionContext,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, hashPassword, newPassword, type User } from './auth.js';
+import { listConnections, page } from './connections.js';
 import { DB, type Db } from './db.js';
 import { BASE_URLS, Validate, BaseUrls } from './http.js';
 import { providerPlace, seal } from './secrets.js';
@@ -199,6 +200,11 @@ export class PlatformController {
       await audit(tx, user, rule.organization_id, 'rule.delete', rule);
     });
     return {};
+  }
+
+  /** All sign-ins, also of people who have no account. Networks belong to organizations. */
+  @Get('connections') connections(@Query(new Validate(page)) query: z.infer<typeof page>) {
+    return listConnections(this.db, query, (q) => q.where('organization_id', 'is', null));
   }
 
   /** Actions on the installation itself; organizations have their own logs. */

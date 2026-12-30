@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC } from 'react';
 import { Alert, api, FadeScroll, Logo } from '@sitka/ui';
+import { Connections } from './connections';
 import { Devices, Groups, Keys, Members, Names, Networks, OrganizationLog, Routers, Routes } from './organization';
 import { Organizations, PlatformLog, Providers, Users } from './platform';
 import { ProviderRules } from './rules';
@@ -8,10 +9,10 @@ import type { Me } from './types';
 export interface SectionProps { org: string; me: Me; reloadMe: () => void }
 
 const ORGANIZATION: Record<string, FC<SectionProps>> = {
-  Members, Groups, Networks, Devices, 'Server keys': Keys, Routes, Routers, DNS: Names, Log: OrganizationLog,
+  Members, Groups, Networks, Devices, 'Server keys': Keys, Routes, Routers, DNS: Names, Connections, Log: OrganizationLog,
 };
 const PLATFORM: Record<string, FC<SectionProps>> = {
-  Organizations, Users, 'Sign-in services': Providers, 'Groups of services': ProviderRules, 'Platform log': PlatformLog,
+  Organizations, Users, 'Sign-in services': Providers, 'Groups of services': ProviderRules, 'Sign-ins': Connections, 'Platform log': PlatformLog,
 };
 
 /** The address keeps the place: #<organization id>/<section>, or #platform/<section>. */
