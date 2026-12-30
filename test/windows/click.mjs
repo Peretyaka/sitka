@@ -1,5 +1,5 @@
-// Clicks a button in the window of the app: node click.mjs PORT TEXT. The app has to run with
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=PORT
+// Clicks a button in the window of the app: node click.mjs PORT TEXT. WebView2 has to
+// run with --remote-debugging-port=PORT.
 const [port, text] = process.argv.slice(2);
 const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const code = `(() => {
@@ -14,7 +14,10 @@ for (let i = 0; i < 40; i++, await sleep(1000)) {
     const socket = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
     await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
     socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: code } }));
-    const answer = await new Promise((done) => { socket.onmessage = (m) => done(JSON.parse(m.data)); });
+    const answer = await new Promise((done, fail) => {
+      socket.onmessage = (m) => done(JSON.parse(m.data));
+      socket.onclose = () => fail(new Error('the window has closed'));
+    });
     socket.close();
     seen = answer.result.result.value;
     if (seen === 'clicked') process.exit(0);

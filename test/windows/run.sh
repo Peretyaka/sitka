@@ -84,6 +84,10 @@ KEYS="$(key windows "$OFFICE") $(key windows "$LAB") $(key peer "$OFFICE") $(key
 "$APP/sitka.exe" status
 
 step "the app finds the service"
+# The last step clicks in the app through this port. WebView2 ignores its environment variable
+# in programs that run as administrator, and all starts have to have the same arguments.
+sys reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' \
+  /v sitka-desktop.exe /t REG_SZ /d --remote-debugging-port=9333 /f >/dev/null
 "$APP/sitka-desktop.exe" & app=$!
 sleep 15
 mkdir -p .cache/windows
@@ -94,7 +98,10 @@ powershell -NoProfile -Command '
   [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
   $b.Save("$PWD\.cache\windows\app.png")' || echo "no picture of the screen"
 kill -0 $app || die "the app has closed"
-kill $app
+# A second start gives way to a window that is still closing.
+sys taskkill /F /T /IM sitka-desktop.exe >/dev/null
+closed() { ! sys tasklist | has sitka-desktop.exe; }
+retry closed
 
 step "the network returns after a restart of the service"
 sys sc stop sitkad >/dev/null; retry stopped
@@ -111,7 +118,6 @@ offer_update() { # SIGNATURE
   jq -n --arg v "$VERSION" --arg sig "$1" '{version: $v, platforms: {"windows-x86_64": {signature: $sig, url: "http://127.0.0.1:8099/setup.exe"}}}' >"$OLD/www/latest.json"
 }
 python -m http.server 8099 --bind 127.0.0.1 --directory "$(cygpath -w "$OLD/www")" >"$LOGS/updates" 2>&1 &
-export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333
 SIGNATURE=$(tr -d '\r\n' <"$OLD/www/setup.exe.sig")
 offer_update "$SIGNATURE"
 echo changed >>"$OLD/www/setup.exe"
