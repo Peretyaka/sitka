@@ -145,7 +145,7 @@ func (m *Mux) send(b []byte) {
 			return
 		}
 		rewrite(b, t.out)
-		p.enqueue(b)
+		p.sendOwn(t, b)
 		return
 	}
 	if !inet.Public(dst) && dst != inet.ExitDNS {
@@ -154,10 +154,22 @@ func (m *Mux) send(b []byte) {
 	for _, p := range *m.ports.Load() {
 		if t := p.table.Load(); t.Default && (src == p.selfLocal || m.ours(src) && p.flows.leave(b, p.selfLocal)) {
 			rewrite(b, t.out)
-			p.enqueue(b)
+			p.sendOwn(t, b)
 			return
 		}
 	}
+}
+
+// sendOwn sends a packet of the host to peers. Nobody else can check what goes to the
+// devices attached to this node.
+func (p *Port) sendOwn(t *table, b []byte) {
+	if f := p.filter.Load(); f != nil {
+		if _, dst := addrs(b); contains(t.Transit, dst) && !p.guard.admits(f, b) {
+			return
+		}
+		p.guard.leaving(b)
+	}
+	p.enqueue(b)
 }
 
 // ours reports whether the host has this address in a network that is up.
@@ -183,6 +195,8 @@ type Port struct {
 	once            sync.Once
 	table           atomic.Pointer[table]
 	flows           flows
+	filter          atomic.Pointer[Filter]
+	guard           guard
 }
 
 // Route is a subnet behind another node. The host sees it as Local.
@@ -291,9 +305,10 @@ func (p *Port) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 
 // Write takes decrypted packets. WireGuard has checked that the source belongs to
 // the peer. The host gets only packets for this node, so a peer cannot reach other
-// networks; shared subnets and transit are handled without the host.
+// networks; shared subnets and transit are handled without the host. A filter applies to
+// all of them, except that the receiving peer checks what comes from an attached device.
 func (p *Port) Write(bufs [][]byte, offset int) (int, error) {
-	t := p.table.Load()
+	t, f := p.table.Load(), p.filter.Load()
 	keep := make([][]byte, 0, len(bufs))
 	for _, buf := range bufs {
 		b := buf[offset:]
@@ -301,6 +316,19 @@ func (p *Port) Write(bufs [][]byte, offset int) (int, error) {
 			continue
 		}
 		src, dst := addrs(b)
+		if f != nil {
+			f := f
+			if !t.in.covers(src) {
+				f = nobody // the internet may only answer
+			}
+			attached := contains(t.Transit, src)
+			if (!attached || !t.in.covers(dst) || dst == p.self || contains(t.Transit, dst)) && !p.guard.admits(f, b) {
+				continue
+			}
+			if attached {
+				p.guard.leaving(b)
+			}
+		}
 		switch {
 		case !t.in.covers(src):
 			if t.Default && dst == p.self && p.mux.foreign(src) {

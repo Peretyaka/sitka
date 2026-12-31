@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
-import { exitsOf, peerState, type Network, type Status } from '@sitka/ui/local-api';
+import { exitsOf, nobody, peerState, type Network, type Status } from '@sitka/ui/local-api';
 import { call } from './core';
 import { Alert, Button, useAction } from './parts';
 import { useTheme } from './theme';
@@ -46,7 +46,7 @@ function Details({ status: st, onChange }: { status: Status; onChange: () => Pro
       <Alert>{error}</Alert>
       {st.local !== st.real && <Text style={s.muted}>Addresses {st.real} are shown as {st.local}, because another network uses the same ones.</Text>}
       {st.domain && <Text style={s.muted}>Names end with .{st.domain}</Text>}
-      {st.peers.length === 0 && <Text style={s.muted}>No other devices yet.</Text>}
+      {st.peers.length === 0 && <Text style={s.muted}>{nobody(st)}</Text>}
       {st.peers.map((p) => {
         const [kind, text] = peerState(p);
         return (

@@ -153,6 +153,9 @@ func run(ctx context.Context, args []string) error {
 			} else if s.Domain != "" {
 				fmt.Fprintf(tw, "  names end with .%s, but this system needs systemd-resolved to use them\n", s.Domain)
 			}
+			if s.Closed && len(s.Peers) == 0 {
+				fmt.Fprintln(tw, "  no rule gives access to devices here yet: ask the administrator")
+			}
 			for _, p := range s.Peers {
 				state := "offline"
 				switch {

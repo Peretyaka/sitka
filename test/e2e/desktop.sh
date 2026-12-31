@@ -36,7 +36,7 @@ SECRET=$(api POST /mfa/setup | jq -r .secret)
 api POST /mfa/verify "{\"code\":\"$(python3 totp.py "$SECRET")\"}" >/dev/null
 ORG1=$(api GET /me | jq -r '.organizations[0].id')
 ORG2=$(api POST /platform/organizations '{"name":"second"}' | jq -r .id)
-network() { api POST "/organizations/$1/networks" "{\"name\":\"$2\",\"cidr\":\"10.7.0.0/24\"}" | jq -r .id; }
+network() { api POST "/organizations/$1/networks" "{\"name\":\"$2\",\"cidr\":\"10.7.0.0/24\",\"open\":true}" | jq -r .id; }
 NET1=$(network "$ORG1" office) NET2=$(network "$ORG2" lab)
 grant() {
   local id; id=$(api POST "/organizations/$1/members" "{\"email\":\"$3\",\"password\":\"$PASS\"}" | jq -r .id)

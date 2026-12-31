@@ -65,7 +65,7 @@ everything else goes directly.
 
 ## Can a server restrict ports?
 
-Not in Sitka. Use the firewall of the device, or separate networks.
+Yes, with [rules](admin.md#rules) in the panel. The firewall of the device works as well.
 
 ## How can an AI assistant read this documentation?
 

@@ -89,6 +89,7 @@ type tunnel struct {
 	exits        []*pb.Node // may carry internet traffic
 	exiting      bool       // one of them does so for this host
 	gives        bool       // this device does so for others
+	closed       bool       // only what rules allow passes
 }
 
 func (t *tunnel) run(ctx context.Context) {
@@ -151,7 +152,7 @@ func (t *tunnel) follow(ctx context.Context) (healthy bool, err error) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
-	err = stream.Send(&pb.ConnectRequest{Message: &pb.ConnectRequest_Hello{Hello: &pb.Hello{Token: t.account.Token, NodeId: t.node.ID}}})
+	err = stream.Send(&pb.ConnectRequest{Message: &pb.ConnectRequest_Hello{Hello: &pb.Hello{Token: t.account.Token, NodeId: t.node.ID, AppliesRules: true}}})
 	if err == nil {
 		wg.Go(func() {
 			// HTTP/2 does not notice a cancelled context while the request is open.
@@ -237,7 +238,7 @@ func (t *tunnel) disconnect() {
 	t.mu.Lock()
 	port, bind, dev, local, routes := t.port, t.bind, t.dev, t.local, t.routes
 	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice, t.zone = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
-	t.exits, t.exiting, t.gives = nil, false, false
+	t.exits, t.exiting, t.gives, t.closed = nil, false, false, false
 	t.sites, t.lookups, t.sharedSites, t.offeredSites = nil, nil, nil, nil
 	t.mu.Unlock()
 	if dev == nil {
@@ -280,6 +281,7 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 	if err != nil {
 		return err
 	}
+	t.port.SetFilter(v.filter) // before there are peers
 	t.d.mu.Lock()
 	exit := t.link.Exit
 	t.d.mu.Unlock()
@@ -349,7 +351,7 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 	}
 	notice = errors.Join(notice, t.applyRoutes(v, exiting))
 	t.mu.Lock()
-	t.behind, t.notice = v.behind, notice
+	t.behind, t.notice, t.closed = v.behind, notice, s.Closed
 	t.zone = zone(s, mux.Route{Real: t.real, Local: t.local}, t.routes, t.shared)
 	t.mu.Unlock()
 	t.d.updateNames()

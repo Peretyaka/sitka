@@ -2,9 +2,11 @@ package coordinator
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/pion/ice/v4"
 	"github.com/pion/stun/v4"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "sitka/gen/sitka/v1"
@@ -24,6 +27,7 @@ type fakeAPI struct {
 	mu      sync.Mutex
 	nodes   []string
 	down    bool
+	closed  bool
 	alone   bool // people do not see each other; "c" is a server
 	changes chan *pb.WatchChangesResponse
 }
@@ -51,7 +55,7 @@ func (f *fakeAPI) Authenticate(_ context.Context, r *connect.Request[pb.Authenti
 func (f *fakeAPI) GetNetworkSnapshot(context.Context, *connect.Request[pb.GetNetworkSnapshotRequest]) (*connect.Response[pb.GetNetworkSnapshotResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := &pb.NetworkSnapshot{NetworkId: "net", Isolated: f.alone}
+	s := &pb.NetworkSnapshot{NetworkId: "net", Isolated: f.alone, Closed: f.closed}
 	for _, n := range f.nodes {
 		node := &pb.Node{Id: n, UserEmail: n + "@example.com"}
 		if n == "c" {
@@ -279,5 +283,74 @@ func TestRelayOnlyConnectsClients(t *testing.T) {
 		if n, err := (<-accepted).Read(buf); err != nil || string(buf[:n]) != "hi" {
 			t.Fatalf("got %q, %v", buf[:n], err)
 		}
+	}
+}
+
+func TestRelated(t *testing.T) {
+	node := func(id, gateway string, routes ...string) *pb.Node {
+		return &pb.Node{Id: id, GatewayNodeId: gateway, Routes: routes, Exit: id == "git", Domains: []string{id + ".example.com"}}
+	}
+	full := &pb.NetworkSnapshot{
+		Closed: true,
+		Nodes: []*pb.Node{
+			node("ann", ""), node("ben", ""), node("git", "", "192.168.1.0/24", "192.168.2.0/24"), node("gate", ""), node("router", "gate", "192.168.3.0/24"), node("lone", ""),
+		},
+		Records: []*pb.DnsRecord{{Name: "git", NodeId: "git"}, {Name: "ben", NodeId: "ben"}, {Name: "printer"}},
+		Rules: []*pb.Rule{
+			{FromNodeIds: []string{"ann"}, ToNodeId: "git", Protocol: "tcp"},
+			{FromNodeIds: []string{"ann"}, ToNodeId: "git", ToRoute: "192.168.1.0/24"},
+			{FromNodeIds: []string{"ann"}, ToNodeId: "router"},
+			{FromNodeIds: []string{"router"}, ToNodeId: "ben"},
+			{FromNodeIds: []string{"ben"}, ToNodeId: "git", ToInternet: true},
+		},
+	}
+	for self, want := range map[string]string{
+		"ann":  "ann git[192.168.1.0/24] gate router rules:0 names:git,printer",
+		"ben":  "ben git+internet gate router[192.168.3.0/24] rules:1 names:git,ben,printer",
+		"git":  "ann ben git[192.168.1.0/24 192.168.2.0/24]+internet rules:3 names:git,ben,printer",
+		"gate": "ann ben gate router[192.168.3.0/24] rules:1 names:ben,printer",
+		"lone": "lone rules:0 names:printer",
+	} {
+		s := proto.CloneOf(full)
+		related(s, self)
+		got, names := "", []string{}
+		for _, n := range s.Nodes {
+			got += n.Id
+			if len(n.Routes) > 0 {
+				got += fmt.Sprint(n.Routes)
+			}
+			if n.Exit {
+				got += "+internet"
+			}
+			if n.Id != self && n.GatewayNodeId != self && n.Exit != (len(n.Domains) > 0) {
+				t.Errorf("%s sees sites of %s", self, n.Id)
+			}
+			got += " "
+		}
+		for _, r := range s.Records {
+			names = append(names, r.Name)
+		}
+		if got += fmt.Sprintf("rules:%d names:%s", len(s.Rules), strings.Join(names, ",")); got != want {
+			t.Errorf("%s sees\n%s, want\n%s", self, got, want)
+		}
+	}
+	full.Rules = []*pb.Rule{{FromEveryone: true, ToEverything: true}}
+	if related(full, "lone"); len(full.Nodes) != 6 || len(full.Rules) != 1 || full.Rules[0].FromNodeIds != nil || len(full.Nodes[2].Routes) != 2 {
+		t.Errorf("a rule for everything: %v", full)
+	}
+}
+
+func TestOldClientsStayOut(t *testing.T) {
+	c := &peerConn{node: "a", kicked: make(chan error, 1), changed: make(chan struct{}, 1)}
+	api := &fakeAPI{nodes: []string{"a"}, closed: true, changes: make(chan *pb.WatchChangesResponse)}
+	path, h := sitkav1connect.NewAccessServiceHandler(api)
+	hub := NewHub(AccessClient(serve(t, path, h), "secret"), nil)
+	hub.join("net", c)
+	if err := hub.update(t.Context(), c.net); err != nil || len(c.kicked) != 1 || <-c.kicked != errOld {
+		t.Fatalf("an old client stays, %v", err)
+	}
+	c.rules = true
+	if err := hub.update(t.Context(), c.net); err != nil || len(c.kicked) != 0 {
+		t.Fatalf("a new client was sent away, %v", err)
 	}
 }

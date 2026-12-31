@@ -39,8 +39,8 @@ grant() { # org network email -> user id
   local id; id=$(api POST "/organizations/$1/members" "{\"email\":\"$3\",\"password\":\"$PASS\"}" | jq -r .id)
   api PUT "/organizations/$1/network-users/$2/$id" >/dev/null; echo "$id"
 }
-NET1=$(api POST "/organizations/$ORG1/networks" '{"name":"office","cidr":"10.7.0.0/24"}' | jq -r .id)
-NET2=$(api POST "/organizations/$ORG2/networks" '{"name":"office","cidr":"10.7.0.0/24"}' | jq -r .id)
+NET1=$(api POST "/organizations/$ORG1/networks" '{"name":"office","cidr":"10.7.0.0/24","open":true}' | jq -r .id)
+NET2=$(api POST "/organizations/$ORG2/networks" '{"name":"office","cidr":"10.7.0.0/24","open":true}' | jq -r .id)
 BOB=$(grant "$ORG1" "$NET1" bob@example.com)
 grant "$ORG2" "$NET2" carol@example.com >/dev/null
 ALICE=$(grant "$ORG1" "$NET1" alice@home.example)

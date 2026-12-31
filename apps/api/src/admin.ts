@@ -5,6 +5,7 @@ import {
 import { sql, type AnyColumn } from 'kysely';
 import { z } from 'zod';
 import { AdminLoginController, SecondFactorController } from './admin-auth.js';
+import { AccessController } from './access.js';
 import { audit } from './audit.js';
 import { AdminGuard, CurrentUser, email, hashPassword, newPassword, type User } from './auth.js';
 import { listConnections, page } from './connections.js';
@@ -32,6 +33,8 @@ const networkInput = z.object({
     ctx.addIssue({ code: 'custom', message: 'must be an IPv4 prefix between /8 and /30' });
     return z.NEVER;
   }),
+  /** Everybody reaches everything. Otherwise only what rules allow, see access.ts. */
+  open: z.boolean().default(false),
 });
 
 /** Links that grant access. Composite foreign keys keep both sides in one organization. */
@@ -130,7 +133,7 @@ export class OrganizationController {
   @Get('organizations/:org/networks') async networks(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('networks').select([
-      'id', 'name', 'cidr', 'isolated',
+      'id', 'name', 'cidr', 'isolated', 'open',
       ids('network_users', 'user_id', 'network_id', 'networks.id').as('users'),
       ids('network_groups', 'group_id', 'network_id', 'networks.id').as('groups'),
     ]).where('organization_id', '=', org).orderBy('name').execute();
@@ -141,7 +144,7 @@ export class OrganizationController {
     await managerRole(this.db, user, org);
     return this.db.transaction().execute(async (tx) => {
       const network = await tx.insertInto('networks').values({ organization_id: org, ...input })
-        .returning(['id', 'name', 'cidr']).executeTakeFirstOrThrow();
+        .returning(['id', 'name', 'cidr', 'open']).executeTakeFirstOrThrow();
       await audit(tx, user, org, 'network.create', network);
       return network;
     });
@@ -236,4 +239,4 @@ export class OrganizationController {
   }
 }
 
-export const adminControllers = [AdminLoginController, SecondFactorController, PlatformController, KeyController, RoutingController, OrganizationController];
+export const adminControllers = [AdminLoginController, SecondFactorController, PlatformController, KeyController, RoutingController, AccessController, OrganizationController];

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 
 	pb "sitka/gen/sitka/v1"
@@ -99,5 +100,57 @@ func TestParseSnapshot(t *testing.T) {
 	}
 	if fmt.Sprint(v.own, v.transit, v.port) != "[192.168.2.0/24] [10.7.0.3/32 192.168.3.0/24] 51820" {
 		t.Errorf("gate: %+v", v)
+	}
+}
+
+func TestRulesOfSnapshot(t *testing.T) {
+	cidr := netip.MustParsePrefix("10.7.0.0/24")
+	node := func(i byte, id, gateway string, routes ...string) *pb.Node {
+		return &pb.Node{Id: id, Name: "same", Ip: fmt.Sprintf("10.7.0.%d", i), PublicKey: bytes.Repeat([]byte{i}, 32), GatewayNodeId: gateway, Routes: routes}
+	}
+	gate := node(2, "gate", "", "192.168.2.0/24")
+	gate.Domains, gate.DomainsCidr = []string{"crm.example.com"}, "198.19.128.0/22"
+	s := &pb.NetworkSnapshot{Closed: true, Nodes: []*pb.Node{node(1, "ann", ""), gate, node(3, "router", "gate", "192.168.3.0/24"), node(4, "far", "")}}
+	from := []string{"ann"}
+	for _, c := range []struct {
+		rule *pb.Rule
+		want string // what ann reaches
+	}{
+		{&pb.Rule{FromNodeIds: from}, ""},
+		{&pb.Rule{ToNodeId: "gate"}, ""},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate"}, "10.7.0.2"},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "router"}, "10.7.0.3"},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "far"}, ""}, // checks itself
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate", ToRoute: "192.168.2.0/24"}, "192.168.2.9"},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate", ToRoute: "192.168.3.0/24"}, ""}, // of another node
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "router", ToRoute: "192.168.3.0/24"}, "192.168.3.9"},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate", ToInternet: true}, "198.19.128.1 203.0.113.10"},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate", Protocol: "tcp", Ports: []*pb.PortRange{{First: 443, Last: 443}}}, ""},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate", Protocol: "udp", Ports: []*pb.PortRange{{First: 53, Last: 70000}}}, ""},
+		{&pb.Rule{FromNodeIds: from, ToNodeId: "gate", Protocol: "sctp"}, ""},
+		{&pb.Rule{FromNodeIds: []string{"router"}, ToNodeId: "gate"}, "routed"},
+		{&pb.Rule{FromEveryone: true, ToEverything: true}, "10.7.0.2 10.7.0.3 192.168.2.9 192.168.3.9 198.19.128.1 203.0.113.10 routed"},
+	} {
+		s.Rules = []*pb.Rule{c.rule}
+		v, err := parseSnapshot(s, cidr, "gate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, dst := range []string{"10.7.0.2", "10.7.0.3", "192.168.2.9", "192.168.3.9", "198.19.128.1", "203.0.113.10"} {
+			if v.filter.Allows(netip.MustParseAddr("10.7.0.1"), netip.MustParseAddr(dst), 17, 53) {
+				got = append(got, dst)
+			}
+		}
+		if v.filter.Allows(netip.MustParseAddr("192.168.3.5"), netip.MustParseAddr("10.7.0.2"), 17, 53) {
+			got = append(got, "routed")
+		}
+		if got := strings.Join(got, " "); got != c.want {
+			t.Errorf("%v: reaches %q, want %q", c.rule, got, c.want)
+		}
+	}
+	s.Closed = false
+	if v, _ := parseSnapshot(s, cidr, "gate"); v.filter != nil {
+		t.Error("an open network has a filter")
 	}
 }

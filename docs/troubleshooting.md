@@ -28,10 +28,16 @@ Access is given separately, also to administrators. In the panel open **Networks
 
 1. `sitka status` on both: the network must be connected there, and the other device must not be `offline`.
 2. If the network has **People see only servers and routers**, devices of people cannot connect to each other.
-3. If the state is right but a service does not answer, check the firewall of that device. Windows treats networks of
+3. In a network with access **By rules** only devices from [rules](admin.md#rules) are shown, and only what they allow passes. If
+   ping does not work but a service does, no rule allows ping.
+4. If the state is right but a service does not answer, check the firewall of that device. Windows treats networks of
    Sitka as public and closes most ports.
-4. If the state stays `connecting`, the relay is out of reach. Open 3478 udp and tcp on the server and check `RELAY_BIND`.
+5. If the state stays `connecting`, the relay is out of reach. Open 3478 udp and tcp on the server and check `RELAY_BIND`.
    Behind a CDN set `RELAY_HOST`.
+
+## "This version of Sitka does not know" access rules
+
+The network lets only what rules allow pass, and the device would not apply them. Update Sitka on it.
 
 ## Everything goes through the relay
 

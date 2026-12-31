@@ -19,6 +19,13 @@ export interface ProviderTable {
   create_accounts: Generated<boolean>;
 }
 
+export interface AccessRuleTable {
+  id: Generated<string>; organization_id: string; network_id: string;
+  from_kind: 'everyone' | 'group' | 'user' | 'node'; from_group: string | null; from_user: string | null; from_node: string | null;
+  to_kind: 'everything' | 'node' | 'route' | 'internet'; to_node: string | null; to_route: string | null;
+  protocol: 'tcp' | 'udp' | 'icmp' | null; ports: string | null;
+}
+
 export interface Database {
   users: {
     id: Generated<string>; email: string; name: string; password_hash: string | null;
@@ -39,7 +46,9 @@ export interface Database {
   organizations: { id: Generated<string>; name: string };
   organization_members: { organization_id: string; user_id: string; role: Role };
   groups: { id: Generated<string>; organization_id: string; name: string };
-  networks: { id: Generated<string>; organization_id: string; name: string; cidr: string; isolated: Generated<boolean> };
+  networks: { id: Generated<string>; organization_id: string; name: string; cidr: string; isolated: Generated<boolean>; open: Generated<boolean> };
+  access_rules: AccessRuleTable;
+  access_rule_nodes: { rule_id: string; node_id: string };
   network_routes: { id: Generated<string>; network_id: string; node_id: string; cidr: string };
   network_domains: { id: Generated<string>; network_id: string; node_id: string; domain: string };
   network_records: { id: Generated<string>; network_id: string; name: string; ip: string };

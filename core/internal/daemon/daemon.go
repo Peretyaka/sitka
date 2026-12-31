@@ -623,6 +623,8 @@ type Status struct {
 	Exits     []string `json:"exits"`
 	Exit      string   `json:"exit,omitempty"`
 	ExitReady bool     `json:"exit_ready"`
+	// Closed networks let only what their rules allow pass, and show only devices from rules.
+	Closed bool `json:"closed"`
 }
 
 type RouteStatus struct {
@@ -647,7 +649,7 @@ func (t *tunnel) status() Status {
 	if t.dev == nil {
 		return s
 	}
-	s.IP, s.Local, s.Real = t.port.Self(), t.local, t.real
+	s.IP, s.Local, s.Real, s.Closed = t.port.Self(), t.local, t.real, t.closed
 	stats, err := t.stats()
 	if err != nil {
 		s.Error = err.Error()

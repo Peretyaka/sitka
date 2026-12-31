@@ -10,6 +10,7 @@ import (
 	pb "sitka/gen/sitka/v1"
 	"sitka/internal/dns"
 	"sitka/internal/inet"
+	"sitka/internal/mux"
 )
 
 // view is a snapshot as one node acts on it.
@@ -27,6 +28,7 @@ type view struct {
 	port    uint16                  // for ordinary WireGuard devices, 0 if not a gateway
 	// Routes that cannot be used do not stop the rest.
 	problems error
+	filter   *mux.Filter // nil: the network is open
 }
 
 // wanted is a peer as WireGuard should know it.
@@ -41,6 +43,7 @@ type wanted struct {
 func parseSnapshot(s *pb.NetworkSnapshot, cidr netip.Prefix, self string) (*view, error) {
 	v := &view{via: map[netip.Prefix]string{}}
 	byID := map[string]*wanted{}
+	subnets := map[string][]netip.Prefix{} // by node
 	var later []*wanted
 	for _, n := range s.Nodes {
 		ip, err := netip.ParseAddr(n.Ip)
@@ -48,6 +51,7 @@ func parseSnapshot(s *pb.NetworkSnapshot, cidr netip.Prefix, self string) (*view
 			return nil, fmt.Errorf("server sent an invalid node %q", n.Name)
 		}
 		routes := v.routes(n, cidr)
+		subnets[n.Id] = routes
 		domains, sites := v.domains(n)
 		if n.Id == self {
 			v.own, v.port, v.exit = routes, uint16(n.GatewayPort), n.Exit
@@ -89,7 +93,60 @@ func parseSnapshot(s *pb.NetworkSnapshot, cidr netip.Prefix, self string) (*view
 			}
 		}
 	}
+	if s.Closed {
+		v.filter = filter(s, v, subnets, self)
+	}
 	return v, nil
+}
+
+var protocols = map[string]byte{"": 0, "icmp": 1, "tcp": 6, "udp": 17}
+
+// filter turns rules about this node and the devices attached to it into addresses. What it
+// does not understand allows nothing.
+func filter(s *pb.NetworkSnapshot, v *view, subnets map[string][]netip.Prefix, self string) *mux.Filter {
+	own, all := map[string][]netip.Prefix{}, map[string][]netip.Prefix{} // without and with subnets
+	mine := map[string]bool{}
+	for _, n := range s.Nodes {
+		ip, _ := netip.ParseAddr(n.Ip) // checked before
+		own[n.Id] = []netip.Prefix{netip.PrefixFrom(ip, 32)}
+		all[n.Id] = append(slices.Clone(own[n.Id]), subnets[n.Id]...)
+		mine[n.Id] = n.Id == self || n.GatewayNodeId == self
+	}
+	var rules []mux.Allow
+	for _, r := range s.Rules {
+		proto, known := protocols[r.Protocol]
+		if !known || !r.ToEverything && !mine[r.ToNodeId] {
+			continue
+		}
+		a := mux.Allow{Everyone: r.FromEveryone, Everything: r.ToEverything, Protocol: proto}
+		for _, id := range r.FromNodeIds {
+			a.From = append(a.From, all[id]...)
+		}
+		switch {
+		case r.ToEverything:
+		case r.ToInternet:
+			if a.Internet = r.ToNodeId == self; a.Internet && v.cidr.IsValid() {
+				a.To = []netip.Prefix{v.cidr}
+			}
+		case r.ToRoute != "":
+			for _, p := range subnets[r.ToNodeId] {
+				if p.String() == r.ToRoute {
+					a.To = append(a.To, p)
+				}
+			}
+		default:
+			a.To = own[r.ToNodeId]
+		}
+		valid := true
+		for _, p := range r.Ports {
+			valid = valid && p.First <= p.Last && p.Last <= 65535
+			a.Ports = append(a.Ports, [2]uint16{uint16(p.First), uint16(p.Last)})
+		}
+		if valid {
+			rules = append(rules, a)
+		}
+	}
+	return mux.NewFilter(rules)
 }
 
 // domains returns the sites of a node and the range that stands for them.

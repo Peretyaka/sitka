@@ -47,7 +47,8 @@ ssh -L 8421:localhost:8421 server
 
 Open `http://localhost:8421`, sign in and set up two-factor codes. Then:
 
-1. In **Networks**, create `office` with the addresses `10.7.0.0/24`.
+1. In **Networks**, create `office` with the addresses `10.7.0.0/24`. For this first try choose **Full** access inside; with
+   **By rules** nobody reaches anything until you [add rules](admin.md#rules).
 2. In the same place, under **People**, add yourself. Administrators do not get access by themselves.
 3. In **Members**, add other people, and give them access to the network too, directly or through a group.
 

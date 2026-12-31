@@ -127,6 +127,31 @@ on alice ping -c1 -W2 "$MIK" >/dev/null || die "isolation cut a router"
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":false}' >/dev/null
 retry on alice wget -T 2 -qO- http://172.31.252.50/name
 
+step "access by rules"
+rule() { api POST "/organizations/$ORG1/rules" "{\"network_id\":\"$NET1\",\"from\":$1,\"to\":$2${3:-}}" | jq -r .id; }
+unrule() { api DELETE "/organizations/$ORG1/rules/$1" >/dev/null; }
+to() { echo "{\"kind\":\"node\",\"id\":\"$1\"}"; }
+web() { on "$1" wget -T 2 -qO- "http://$2/name"; }
+AS_ALICE="{\"kind\":\"user\",\"id\":\"$ALICE\"}"
+api PATCH "/organizations/$ORG1/networks/$NET1" '{"open":false}' >/dev/null
+alone() { sitka alice status | has 'no rule gives access' && ! on alice ping -c1 -W1 10.7.0.1; }
+retry alone
+WEB=$(rule "$AS_ALICE" "$(to "$(node_id bob)")" ',"protocol":"tcp","ports":"80"')
+retry web alice 10.7.0.1
+if on alice ping -c1 -W1 10.7.0.1 >/dev/null; then die "a rule for a port lets a ping pass"; fi
+if on bob ping -c1 -W1 "$(sitka bob status | awk '/alice@home/ {print $1}')" >/dev/null; then die "bob reaches alice without a rule"; fi
+if on alice ping -c1 -W1 "$MIK" >/dev/null; then die "the gateway lets a packet to a router pass"; fi
+ROUTER=$(rule "$AS_ALICE" "$(to "$(node_id mikrotik)")" ',"protocol":"icmp"')
+retry on alice ping -c1 -W1 "$MIK"
+if web alice 172.31.252.50 2>/dev/null; then die "a rule for a router opens its subnet"; fi
+unrule "$WEB"
+refused_again() { ! web alice 10.7.0.1; }
+retry refused_again
+unrule "$ROUTER"
+api PATCH "/organizations/$ORG1/networks/$NET1" '{"open":true}' >/dev/null
+retry on alice ping -c1 -W1 10.7.0.1
+retry on alice wget -T 2 -qO- http://172.31.252.50/name
+
 step "sites through bob and carol"
 seen() { on "$1" wget -T 3 -qO- http://203.0.113.10/cgi-bin/ip | grep -oE '[0-9]+(\.[0-9]+){3}'; } # the address that a website sees
 wan() { on "$1" ip -4 -o addr show | grep -o '172\.31\.250\.[0-9]*' | head -1; }
@@ -227,7 +252,7 @@ retry no_iface
 on alice ping -c1 -W1 198.19.0.1 >/dev/null || die "the other network was affected"
 
 step "the admin panel is reachable through its own network"
-MGMT=$(api POST "/organizations/$ORG1/networks" '{"name":"management","cidr":"10.255.0.0/24"}' | jq -r .id)
+MGMT=$(api POST "/organizations/$ORG1/networks" '{"name":"management","cidr":"10.255.0.0/24","open":true}' | jq -r .id)
 api PUT "/organizations/$ORG1/network-users/$MGMT/$ALICE" >/dev/null
 KEYS=$(api POST "/organizations/$ORG1/keys" "{\"name\":\"admin\",\"network_id\":\"$MGMT\"}")
 KEY=$(jq -r .key <<<"$KEYS") dc --profile admin-vpn up -d --no-deps admin-vpn 2>/dev/null

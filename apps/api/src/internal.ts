@@ -6,6 +6,7 @@ import { expressConnectMiddleware } from '@connectrpc/connect-express';
 import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import pg from 'pg';
+import { parsePorts } from './access.js';
 import { findMachine, hashToken, type Machine } from './auth.js';
 import { record } from './connections.js';
 import type { Db } from './db.js';
@@ -127,6 +128,20 @@ async function recordConnection(
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+/** Rules of a network with people and groups replaced by their devices. */
+async function accessRules(db: Db, networkId: string) {
+  const rules = await db.selectFrom('access_rules as r').leftJoin('network_routes as route', 'route.id', 'r.to_route')
+    .select(['r.id', 'r.from_kind', 'r.to_kind', 'r.to_node', 'r.protocol', 'r.ports', 'route.cidr', 'route.node_id as route_node'])
+    .where('r.network_id', '=', networkId).orderBy('r.id').execute();
+  const sources = rules.length ? await db.selectFrom('access_rule_nodes').innerJoin('access_rules', 'access_rules.id', 'rule_id').select(['rule_id', 'node_id'])
+    .where('network_id', '=', networkId).orderBy('node_id').execute() : [];
+  return rules.map((r) => ({
+    fromEveryone: r.from_kind === 'everyone', fromNodeIds: sources.filter((s) => s.rule_id === r.id).map((s) => s.node_id),
+    toEverything: r.to_kind === 'everything', toNodeId: r.to_node ?? r.route_node ?? '', toRoute: r.cidr ?? '', toInternet: r.to_kind === 'internet',
+    protocol: r.protocol ?? '', ports: (r.ports ? parsePorts(r.ports)! : []).map(([first, last]) => ({ first, last })),
+  })).filter((r) => r.fromEveryone || r.fromNodeIds.length);
+}
+
 const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.service(AccessService, {
   async authenticate({ token, nodeId, address }) {
     const hash = hashToken(token);
@@ -150,7 +165,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
 
   async getNetworkSnapshot({ networkId }) {
     const network = UUID.test(networkId) && await db.selectFrom('networks').innerJoin('organizations', 'organizations.id', 'organization_id')
-      .select(['networks.id', 'networks.name', 'cidr', 'isolated', 'organizations.name as organization'])
+      .select(['networks.id', 'networks.name', 'cidr', 'isolated', 'open', 'organizations.name as organization'])
       .where('networks.id', '=', networkId).executeTakeFirst();
     if (!network) throw new ConnectError('no such network', Code.NotFound);
     const nodes = await db.selectFrom('active_nodes').selectAll()
@@ -159,6 +174,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
     const domains = await db.selectFrom('network_domains').select(['node_id', 'domain']).where('network_id', '=', networkId).orderBy('domain').execute();
     return {
       snapshot: {
+        closed: !network.open, rules: network.open ? [] : await accessRules(db, networkId),
         networkId: network.id, name: network.name, cidr: network.cidr, isolated: network.isolated,
         dnsName: toLabel(network.name) || `net-${network.id.slice(0, 8)}`, organizationDnsName: toLabel(network.organization) || 'org',
         records: await networkNames(db, networkId),

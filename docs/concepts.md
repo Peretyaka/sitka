@@ -7,10 +7,11 @@
 | **Organization** | A company or a team on a server. One server can have several, and they do not see each other |
 | **Member** | A person in an organization, with the role `owner`, `admin` or `member` |
 | **Group** | Several members who get access to the same networks |
-| **Network** | A private IPv4 range, such as `10.7.0.0/24`, and the devices in it. It is the boundary of access |
+| **Network** | A private IPv4 range, such as `10.7.0.0/24`, and the devices in it. Nothing gets into it from outside |
+| **Rule** | Who may open connections to what inside a network, on which protocol and ports |
 | **Device**, or node | A computer, phone, server or router in one network, with its own address and WireGuard key |
 | **Server key** | A secret that adds a server to one network without a person |
-| **Route** | A subnet next to a device that is open to the whole network |
+| **Route** | A subnet next to a device that people in the network can reach |
 | **Site** | A domain that opens through a chosen device, while other traffic goes as usual |
 | **Exit** | A device through which another device sends all its internet traffic |
 | **Gateway** | A server with Sitka to which routers with plain WireGuard connect |
@@ -27,11 +28,17 @@ Names such as `git.office` always lead to the right address, so prefer names.
 
 ## Who can reach what
 
-There are no separate access rules. Everybody in a network can reach every device in it, and nobody else can. For
-different access make different networks: a server can be in several of them, and a person can keep them all connected.
+Nobody outside a network can reach anything in it. Inside, each network works in one of two ways:
+
+- **By rules**, the default for new networks. Only what a [rule](admin.md#rules) allows can pass, such as "group developers
+  reaches the server git on TCP 22 and 443". Without rules nobody reaches anything.
+- **Full**: everybody in the network reaches every device in it, on all ports.
+
+Networks are still the simplest way to keep things apart: a server can be in several of them, and a person can keep them
+all connected.
 
 - **People see only servers and routers** is a switch of a network. With it, devices of people cannot connect to each other.
-- Ports are limited by the firewall of the device itself.
+- The firewall of a device works as well. A connection needs both.
 
 ## What goes through the VPN
 

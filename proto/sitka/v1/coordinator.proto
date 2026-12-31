@@ -66,11 +66,41 @@ message NetworkSnapshot {
   string dns_name = 6;
   string organization_dns_name = 7;
   repeated DnsRecord records = 8;
+  // Only what rules allow may pass. The coordinator leaves out nodes that have nothing to
+  // do with the receiver, and the receiver checks every packet that comes to it.
+  bool closed = 9;
+  // Rules about the receiving node and the devices attached to it.
+  repeated Rule rules = 10;
+}
+
+// Lets connections in one direction pass; answers need no rule. An empty rule allows nothing.
+message Rule {
+  // Every node of the network, or the listed ones, with the subnets behind them.
+  bool from_everyone = 1;
+  repeated string from_node_ids = 2;
+  // Everything in the network with its routes, sites and internet access, or one node.
+  bool to_everything = 3;
+  string to_node_id = 4;
+  // This subnet behind the node instead of the node itself.
+  string to_route = 5;
+  // Sites and the internet through the node instead of the node itself.
+  bool to_internet = 6;
+  // "tcp", "udp", "icmp", or empty for all.
+  string protocol = 7;
+  // Only for tcp and udp. Empty: all ports.
+  repeated PortRange ports = 8;
+}
+
+message PortRange {
+  uint32 first = 1;
+  uint32 last = 2;
 }
 
 message Hello {
   string token = 1;
   string node_id = 2;
+  // The client applies NetworkSnapshot.rules. Others may not join a closed network.
+  bool applies_rules = 3;
 }
 
 // Data for setting up a direct connection, opaque to the server. From a client

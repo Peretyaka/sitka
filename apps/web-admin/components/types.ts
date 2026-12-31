@@ -2,11 +2,15 @@ export type Role = 'owner' | 'admin' | 'member';
 export interface Me { id: string; email: string; is_platform_admin: boolean; organizations: { id: string; name: string; role: Role }[] }
 export interface Member { id: string; email: string; name: string; role: Role; disabled_at: string | null }
 export interface Group { id: string; name: string; users: string[] }
-export interface Network { id: string; name: string; cidr: string; isolated: boolean; users: string[]; groups: string[] }
-export interface Device { id: string; name: string; ip: string; network: string; user: string | null; key: string | null; endpoint: string | null; gateway: string | null; exit: boolean; dns_name: string | null; created_at: string; has_access: boolean }
+export interface Network { id: string; name: string; cidr: string; isolated: boolean; open: boolean; users: string[]; groups: string[] }
+export interface Device { id: string; name: string; ip: string; network_id: string; network: string; user: string | null; key: string | null; endpoint: string | null; gateway: string | null; exit: boolean; dns_name: string | null; created_at: string; has_access: boolean }
 export interface EnrollmentKey { id: string; name: string; network: string; reusable: boolean; used_at: string | null; expires_at: string }
 export interface Route { id: string; cidr: string; node: string; network: string }
 export interface Site { id: string; domain: string; node: string; network: string }
+export interface AccessRule {
+  id: string; network_id: string; network: string; from_kind: 'everyone' | 'group' | 'user' | 'node'; from: string | null;
+  to_kind: 'everything' | 'node' | 'route' | 'internet'; to: string | null; protocol: 'tcp' | 'udp' | 'icmp' | null; ports: string | null;
+}
 export interface DnsRecord { id: string; name: string; ip: string; network: string }
 export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
 export interface Connection {
