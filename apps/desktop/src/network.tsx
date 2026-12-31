@@ -92,6 +92,18 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
           ))}
         </>
       )}
+      {!!s.domains?.length && (
+        <>
+          <h3>Names in own domains</h3>
+          <p className="muted">With a domain turned on, this network decides where these names lead. Turn on only domains that belong to your organization.</p>
+          {s.domains.map((x) => (
+            <label key={x.domain} className="check">
+              <input type="checkbox" checked={x.used} disabled={busy} onChange={() => change(() => call(x.used ? 'unuse' : 'use', { ...network, site: x.domain }))} />
+              <span>{x.domain} <span className="muted">{x.names.join(', ') || 'no names yet'}</span></span>
+            </label>
+          ))}
+        </>
+      )}
       {exits.length > 0 && (
         <label className="exit">Internet access
           <select value={s.exit ?? ''} disabled={busy}

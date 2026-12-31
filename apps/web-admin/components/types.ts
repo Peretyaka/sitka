@@ -11,7 +11,8 @@ export interface AccessRule {
   id: string; network_id: string; network: string; from_kind: 'everyone' | 'group' | 'user' | 'node'; from: string | null;
   to_kind: 'everything' | 'node' | 'route' | 'internet'; to: string | null; protocol: 'tcp' | 'udp' | 'icmp' | null; ports: string | null;
 }
-export interface DnsRecord { id: string; name: string; ip: string; network: string }
+export interface DnsRecord { id: string; name: string; ip: string; network: string; domain: string | null }
+export interface DnsZone { id: string; domain: string; network_id: string; network: string }
 export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
 export interface Connection {
   id: string; at: string; event: 'sign_in' | 'connect'; ok: boolean; reason: string | null; who: string; device: string; network: string | null; address: string | null;

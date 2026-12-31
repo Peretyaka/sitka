@@ -66,7 +66,26 @@ func Domains(zones []Zone) []string {
 }
 
 // Resolver answers queries. The zero value knows no zones.
-type Resolver struct{ zones atomic.Pointer[[]Zone] }
+type Resolver struct {
+	zones atomic.Pointer[[]Zone]
+	hosts atomic.Pointer[map[string]netip.Addr]
+}
+
+// SetHosts replaces names in real domains. "*.example.com" stands for all names below
+// example.com that are not there themselves.
+func (r *Resolver) SetHosts(hosts map[string]netip.Addr) { r.hosts.Store(&hosts) }
+
+// Host finds a name among hosts, the closest one if there are several with "*".
+func Host(hosts map[string]netip.Addr, name string) (netip.Addr, bool) {
+	a, ok := hosts[name]
+	for rest := name; !ok; {
+		if _, rest, ok = strings.Cut(rest, "."); !ok {
+			return a, false
+		}
+		a, ok = hosts["*."+rest]
+	}
+	return a, true
+}
 
 func (r *Resolver) Set(zones []Zone) { r.zones.Store(&zones) }
 
@@ -95,6 +114,11 @@ func (r *Resolver) lookup(fqdn string) (addr netip.Addr, code dnsmessage.RCode) 
 	full := strings.TrimSuffix(strings.ToLower(fqdn), ".")
 	if slices.ContainsFunc(Domains(zones), func(d string) bool { return full == d || strings.HasSuffix(full, "."+d) }) {
 		return addr, dnsmessage.RCodeNameError
+	}
+	if hosts := r.hosts.Load(); hosts != nil {
+		if a, ok := Host(*hosts, full); ok {
+			return a, dnsmessage.RCodeSuccess
+		}
 	}
 	return addr, dnsmessage.RCodeRefused // not ours: the system asks others
 }

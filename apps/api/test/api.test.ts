@@ -291,6 +291,24 @@ test('routes, gateways and isolation', async () => {
   await record('Git', '10.4.0.1', 409);
   await record('a.b', '10.4.0.1', 400);
   await record('bank', '8.8.8.8', 409);
+  // Names in a real domain are apart from those of the network.
+  const zone = (await call(adm, root, 'POST', `${org}/dns-zones`, { network_id: net, domain: 'Internal.Example.com.' })).id;
+  await call(adm, root, 'POST', `${org}/dns-zones`, { network_id: net, domain: 'internal.example.com' }, 409);
+  for (const domain of ['com', 'office.sitka', '10.0.0.1']) await call(adm, root, 'POST', `${org}/dns-zones`, { network_id: net, domain }, 400);
+  const inZone = (name: string, ip = '10.4.0.1', want?: number, network_id = net) => call(adm, root, 'POST', `${org}/dns-records`, { network_id, zone_id: zone, name, ip }, want);
+  for (const name of ['git', 'a.b', '*', '*.dev', '@']) await inZone(name);
+  await inZone('GIT', '10.4.0.2', 409);
+  for (const name of ['', 'a..b', 'a.*', '@.a', '**', 'a b', '-a']) await inZone(name, '10.4.0.1', 400);
+  await inZone('bank', '8.8.8.8', 409);
+  const second = (await call(adm, root, 'POST', `${org}/networks`, { name: 'zoneless', cidr: '10.4.0.0/24' })).id;
+  await inZone('x', '10.4.0.1', 404, second);
+  assert.deepEqual((await nodes()).zones.map((z) => [z.domain, z.records.map((r) => r.name).sort()]), [['internal.example.com', ['*', '*.dev', '@', 'a.b', 'git']]]);
+  assert.equal((await nodes()).records.filter((r) => !r.nodeId).length, 1);
+  assert.deepEqual((await call(adm, root, 'GET', `${org}/dns-records`)).map((r: { domain: string | null }) => r.domain).slice(0, 2), [null, 'internal.example.com']);
+  await call(adm, root, 'DELETE', `${org}/dns-zones/${zone}`);
+  assert.deepEqual((await nodes()).zones, []);
+  await call(adm, root, 'DELETE', `${org}/networks/${second}`);
+
   // A person cannot take a server's name by calling a laptop so.
   await call(adm, root, 'PUT', `${org}/network-users/${net}/${me.id}`);
   const token = await login('root@example.com');

@@ -80,6 +80,23 @@ function Details({ status: st, onChange }: { status: Status; onChange: () => Pro
           ))}
         </View>
       )}
+      {!!st.domains?.length && (
+        <View style={[s.line, { gap: 8 }]}>
+          <Text style={s.h2}>Names in own domains</Text>
+          <Text style={s.muted}>With a domain turned on, this network decides where these names lead. Turn on only domains that belong to your organization.</Text>
+          {st.domains.map((x) => (
+            <View key={x.domain} style={s.row}>
+              <View style={s.grow}>
+                <Text style={s.text}>{x.domain}</Text>
+                <Text style={s.muted}>{x.names.join(', ') || 'no names yet'}</Text>
+              </View>
+              <Switch accessibilityLabel={`Use the names of ${st.network} in ${x.domain}`} value={x.used} disabled={busy}
+                onValueChange={() => run(() => call(x.used ? 'unuse' : 'use', { network: st.id, email: st.email, site: x.domain }).finally(onChange))}
+                trackColor={{ true: c.accent, false: c.line }} thumbColor="#fff" />
+            </View>
+          ))}
+        </View>
+      )}
       {exits.length > 0 && (
         <View style={[s.line, { gap: 8 }]}>
           <Text style={s.h2}>Internet access</Text>

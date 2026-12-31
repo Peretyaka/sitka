@@ -223,6 +223,9 @@ called `laptop-bob.office`, so that nobody can take the name of a server for the
   replace the sites of others. The exception is `office`: that domain belongs to Microsoft and has no sites.
 - The name server runs inside the client, at `198.19.127.53` behind the interface `sitka0`, and opens no
   ports in the system. It answers only about its own domains, everything else goes to the usual DNS.
+- A network can also have names in a real domain (`internal.example.com`). They work only after the person turns the
+  domain on (`sitka use`), as with sites. The system is told to ask about each name rather than about the domain, so the
+  rest of it does not depend on Sitka. A `*` needs the whole domain. Names of the Sitka server itself are never replaced.
 - Linux needs systemd-resolved. Without it networks work, but only by address.
 
 ### Sites

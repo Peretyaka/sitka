@@ -144,6 +144,21 @@ connections come from the server itself.
 
 The configuration on the router does not update itself: add new routes to `AllowedIPs` by hand.
 
+## Names in your own domain
+
+To open an internal service as `crm.internal.example.com` without publishing the name in public DNS:
+
+1. In the panel, in **DNS**, add the domain `internal.example.com` under **Own domains** and choose the network.
+2. Add names in it with addresses of the network or of its routes. `*` stands for all names that are not in the list,
+   and `@` for the domain itself.
+3. On each device turn the domain on in the app, or `sitka use NETWORK internal.example.com`. Nobody can do this for a person:
+   whoever answers for a real domain could lead people to other sites.
+
+Only the names in the list change. The rest of the domain works as usual, also while the network is connected.
+
+For HTTPS get a certificate for `*.internal.example.com` with a DNS challenge, as for [the panel](#with-https), and give it to
+the web server of the services. Public lists of issued certificates then show only `*.internal.example.com`.
+
 ## A site through a server
 
 Some sites let in only the address of an office. To open such a site through a server there, while everything else

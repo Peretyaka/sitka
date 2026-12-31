@@ -83,6 +83,8 @@ type tunnel struct {
 	zone    *dns.Zone
 	sites   []offer    // all that the network offers
 	lookups []dns.Site // those in use
+	domains []ownDomain
+	chosen  []string // sites and own domains that the user has turned on
 	// Sites that this device leads to, and those its owner allows in vain.
 	sharedSites  []string
 	offeredSites []string
@@ -239,7 +241,7 @@ func (t *tunnel) disconnect() {
 	port, bind, dev, local, routes := t.port, t.bind, t.dev, t.local, t.routes
 	t.port, t.bind, t.dev, t.peers, t.behind, t.routes, t.shared, t.offered, t.notice, t.zone = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	t.exits, t.exiting, t.gives, t.closed = nil, false, false, false
-	t.sites, t.lookups, t.sharedSites, t.offeredSites = nil, nil, nil, nil
+	t.sites, t.lookups, t.sharedSites, t.offeredSites, t.domains = nil, nil, nil, nil, nil
 	t.mu.Unlock()
 	if dev == nil {
 		return
@@ -351,8 +353,16 @@ func (t *tunnel) apply(s *pb.NetworkSnapshot) error {
 	}
 	notice = errors.Join(notice, t.applyRoutes(v, exiting))
 	t.mu.Lock()
+	network, routes, shared := mux.Route{Real: t.real, Local: t.local}, t.routes, t.shared
+	t.mu.Unlock()
+	domains, err := t.d.ownDomains(s, func(r []*pb.DnsRecord) map[string]netip.Addr { return names(r, network, routes, shared) })
+	notice = errors.Join(notice, err)
+	t.d.mu.Lock()
+	chosen := slices.Clone(t.link.Sites)
+	t.d.mu.Unlock()
+	t.mu.Lock()
 	t.behind, t.notice, t.closed = v.behind, notice, s.Closed
-	t.zone = zone(s, mux.Route{Real: t.real, Local: t.local}, t.routes, t.shared)
+	t.zone, t.domains, t.chosen = zone(s, network, routes, shared), domains, chosen
 	t.mu.Unlock()
 	t.d.updateNames()
 	if notice != nil {

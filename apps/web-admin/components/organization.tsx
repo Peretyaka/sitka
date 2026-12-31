@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Form } from '@sitka/ui';
 import { DangerButton, date, Links, Log, Table, useData } from './common';
 import type { SectionProps } from './panel';
-import type { Device, EnrollmentKey, Group, DnsRecord, LogEntry, Member, Network, Role, Route, Site } from './types';
+import type { Device, EnrollmentKey, Group, DnsRecord, DnsZone, LogEntry, Member, Network, Role, Route, Site } from './types';
 
 export function Members({ org, me }: SectionProps) {
   const { data, change, busy, error } = useData<{ members: Member[] }>({ members: `${org}/members` });
@@ -242,16 +242,27 @@ export function Routes({ org }: SectionProps) {
 }
 
 export function Names({ org }: SectionProps) {
-  const { data, change, busy, error } = useData<{ records: DnsRecord[]; networks: Network[] }>({ records: `${org}/dns-records`, networks: `${org}/networks` });
+  const { data, change, busy, error } = useData<{ records: DnsRecord[]; zones: DnsZone[]; networks: Network[] }>({
+    records: `${org}/dns-records`, zones: `${org}/dns-zones`, networks: `${org}/networks`,
+  });
+  const full = (r: DnsRecord) => (r.domain ? (r.name === '@' ? r.domain : `${r.name}.${r.domain}`) : r.name);
   return (
     <>
       <p className="muted">
         In a network called “office” the name <code>git</code> works as <code>git.office</code>. If a person’s other networks have the same name, or the network is called like a real domain, such as “dev”, the full name works: <code>git.dev.acme.sitka</code>, where “acme” is the organization. Devices have names already, see Devices; add others here, such as hosts behind a route.
       </p>
       <Alert>{error}</Alert>
-      <Form className="card row" onSubmit={(values) => change('POST', `${org}/dns-records`, values)}>
+      <Form className="card row" onSubmit={({ place, ...values }) => {
+        const zone = data?.zones.find((z) => z.id === place);
+        return change('POST', `${org}/dns-records`, { ...values, network_id: zone?.network_id ?? place, zone_id: zone?.id ?? null });
+      }}>
         <label>Name<input name="name" placeholder="git" required /></label>
-        <label>Network<select name="network_id" required>{data?.networks.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></label>
+        <label>In
+          <select name="place" required>
+            {data?.networks.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            {data?.zones.map((z) => <option key={z.id} value={z.id}>{z.domain} ({z.network})</option>)}
+          </select>
+        </label>
         <label>Address<input name="ip" placeholder="192.168.10.5" required /></label>
         <button className="primary" disabled={busy || !data?.networks.length}>Add name</button>
       </Form>
@@ -259,8 +270,27 @@ export function Names({ org }: SectionProps) {
         <Table head={['Name', 'Network', 'Address', '']} empty="No names added.">
           {data.records.map((r) => (
             <tr key={r.id}>
-              <td>{r.name}</td><td>{r.network}</td><td><code>{r.ip}</code></td>
-              <td className="actions"><DangerButton disabled={busy} confirm={`Remove the name ${r.name}?`} onClick={() => change('DELETE', `${org}/dns-records/${r.id}`)}>Remove</DangerButton></td>
+              <td>{full(r)}</td><td>{r.network}</td><td><code>{r.ip}</code></td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Remove the name ${full(r)}?`} onClick={() => change('DELETE', `${org}/dns-records/${r.id}`)}>Remove</DangerButton></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <h2 style={{ marginTop: '2rem' }}>Own domains</h2>
+      <p className="muted">
+        A network can also have names in a real domain of yours, such as <code>crm.internal.example.com</code>, without publishing them. Each person has to turn the domain on in the app. Only names added here change; all others in the domain work as usual. In such a domain <code>*</code> stands for all names, and <code>@</code> for the domain itself.
+      </p>
+      <Form className="card row" onSubmit={(values) => change('POST', `${org}/dns-zones`, values)}>
+        <label>Domain<input name="domain" placeholder="internal.example.com" required /></label>
+        <label>Network<select name="network_id" required>{data?.networks.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></label>
+        <button className="primary" disabled={busy || !data?.networks.length}>Add domain</button>
+      </Form>
+      {data && (
+        <Table head={['Domain', 'Network', '']} empty="No own domains.">
+          {data.zones.map((z) => (
+            <tr key={z.id}>
+              <td>{z.domain}</td><td>{z.network}</td>
+              <td className="actions"><DangerButton disabled={busy} confirm={`Remove ${z.domain} and its names from ${z.network}?`} onClick={() => change('DELETE', `${org}/dns-zones/${z.id}`)}>Remove</DangerButton></td>
             </tr>
           ))}
         </Table>

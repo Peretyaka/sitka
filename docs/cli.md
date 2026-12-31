@@ -29,7 +29,7 @@ app; how to install them: [Using the client](client.md).
 
 | Command | What it does |
 |---|---|
-| `sitka use NETWORK SITE` | Open a site through the device that the network offers. `all` turns on all its sites |
+| `sitka use NETWORK SITE` | Open a site through the device that the network offers, or use the names that the network has in a real domain. `all` turns on everything it offers |
 | `sitka unuse NETWORK SITE` | Open it directly again. `all` turns off all |
 | `sitka exit NETWORK DEVICE` | Send all internet traffic through a device. Not on Windows yet |
 | `sitka exit off` | Send it directly again |

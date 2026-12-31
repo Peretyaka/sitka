@@ -27,6 +27,14 @@ export const DOMAIN_SLOTS = 16;
 /** Clients accept only such ranges, see core/internal/inet. */
 export const domainsCidr = (slot: number) => `198.19.${128 + slot * 4}.0/22`;
 
+/** Real domains with names that only this network knows. */
+export async function networkZones(db: Db, networkId: string) {
+  const zones = await db.selectFrom('network_zones').select(['id', 'domain']).where('network_id', '=', networkId).orderBy('domain').execute();
+  const records = zones.length ? await db.selectFrom('network_records').select(['zone_id', 'name', 'ip']).where('network_id', '=', networkId)
+    .where('zone_id', 'is not', null).orderBy('name').execute() : [];
+  return zones.map(({ id, domain }) => ({ domain, records: records.filter((r) => r.zone_id === id).map(({ name, ip }) => ({ name, ip })) }));
+}
+
 export interface NameRecord { name: string; ip: string; nodeId: string }
 
 /**
@@ -34,7 +42,7 @@ export interface NameRecord { name: string; ip: string; nodeId: string }
  * devices, so those carry the person's name and cannot pass for a server.
  */
 export async function networkNames(db: Db, networkId: string): Promise<NameRecord[]> {
-  const records = await db.selectFrom('network_records').select(['name', 'ip']).where('network_id', '=', networkId).orderBy('name').execute();
+  const records = await db.selectFrom('network_records').select(['name', 'ip']).where('network_id', '=', networkId).where('zone_id', 'is', null).orderBy('name').execute();
   const nodes = await db.selectFrom('active_nodes').innerJoin('nodes', 'nodes.id', 'active_nodes.id')
     .select(['nodes.id', 'nodes.name', 'nodes.ip', 'user_email']).where('active_nodes.network_id', '=', networkId)
     .orderBy('nodes.created_at').orderBy('nodes.id').execute();

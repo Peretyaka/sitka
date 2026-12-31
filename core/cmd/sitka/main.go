@@ -198,6 +198,13 @@ func run(ctx context.Context, args []string) error {
 					fmt.Fprintf(tw, "  %s does not open: %s is not connected; to open it directly, run: sitka unuse %s %s\n", site.Domain, site.Via, s.Network, site.Domain)
 				}
 			}
+			for _, d := range s.Domains {
+				if d.Used {
+					fmt.Fprintf(tw, "  this network answers for %s\n", strings.Join(d.Names, ", "))
+				} else {
+					fmt.Fprintf(tw, "  this network has names in %s: sitka use %s %s\n", d.Domain, s.Network, d.Domain)
+				}
+			}
 			for _, d := range s.SharedSites {
 				fmt.Fprintf(tw, "  this device leads to %s\n", d)
 			}

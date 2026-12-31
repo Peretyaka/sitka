@@ -241,6 +241,7 @@ type NetworkSnapshot struct {
 	Closed bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
 	// Rules about the receiving node and the devices attached to it.
 	Rules         []*Rule `protobuf:"bytes,10,rep,name=rules,proto3" json:"rules,omitempty"`
+	Zones         []*Zone `protobuf:"bytes,11,rep,name=zones,proto3" json:"zones,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -345,6 +346,68 @@ func (x *NetworkSnapshot) GetRules() []*Rule {
 	return nil
 }
 
+func (x *NetworkSnapshot) GetZones() []*Zone {
+	if x != nil {
+		return x.Zones
+	}
+	return nil
+}
+
+// Names in a real domain, for those who turn the domain on. Other names in it are looked up
+// as usual. A record is called after the part before the domain, "@" is the domain itself,
+// and "*" stands for all names below that have no record.
+type Zone struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Domain        string                 `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
+	Records       []*DnsRecord           `protobuf:"bytes,2,rep,name=records,proto3" json:"records,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Zone) Reset() {
+	*x = Zone{}
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Zone) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Zone) ProtoMessage() {}
+
+func (x *Zone) ProtoReflect() protoreflect.Message {
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Zone.ProtoReflect.Descriptor instead.
+func (*Zone) Descriptor() ([]byte, []int) {
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Zone) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *Zone) GetRecords() []*DnsRecord {
+	if x != nil {
+		return x.Records
+	}
+	return nil
+}
+
 // Lets connections in one direction pass; answers need no rule. An empty rule allows nothing.
 type Rule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -368,7 +431,7 @@ type Rule struct {
 
 func (x *Rule) Reset() {
 	*x = Rule{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[3]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -380,7 +443,7 @@ func (x *Rule) String() string {
 func (*Rule) ProtoMessage() {}
 
 func (x *Rule) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[3]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -393,7 +456,7 @@ func (x *Rule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Rule.ProtoReflect.Descriptor instead.
 func (*Rule) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{3}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Rule) GetFromEveryone() bool {
@@ -462,7 +525,7 @@ type PortRange struct {
 
 func (x *PortRange) Reset() {
 	*x = PortRange{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[4]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -474,7 +537,7 @@ func (x *PortRange) String() string {
 func (*PortRange) ProtoMessage() {}
 
 func (x *PortRange) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[4]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -487,7 +550,7 @@ func (x *PortRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortRange.ProtoReflect.Descriptor instead.
 func (*PortRange) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{4}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PortRange) GetFirst() uint32 {
@@ -516,7 +579,7 @@ type Hello struct {
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[5]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -528,7 +591,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[5]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -541,7 +604,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{5}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Hello) GetToken() string {
@@ -577,7 +640,7 @@ type Signal struct {
 
 func (x *Signal) Reset() {
 	*x = Signal{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[6]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -589,7 +652,7 @@ func (x *Signal) String() string {
 func (*Signal) ProtoMessage() {}
 
 func (x *Signal) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[6]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -602,7 +665,7 @@ func (x *Signal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Signal.ProtoReflect.Descriptor instead.
 func (*Signal) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{6}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Signal) GetNodeId() string {
@@ -627,7 +690,7 @@ type Keepalive struct {
 
 func (x *Keepalive) Reset() {
 	*x = Keepalive{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[7]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -639,7 +702,7 @@ func (x *Keepalive) String() string {
 func (*Keepalive) ProtoMessage() {}
 
 func (x *Keepalive) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[7]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -652,7 +715,7 @@ func (x *Keepalive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Keepalive.ProtoReflect.Descriptor instead.
 func (*Keepalive) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{7}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{8}
 }
 
 type ConnectRequest struct {
@@ -669,7 +732,7 @@ type ConnectRequest struct {
 
 func (x *ConnectRequest) Reset() {
 	*x = ConnectRequest{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[8]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -681,7 +744,7 @@ func (x *ConnectRequest) String() string {
 func (*ConnectRequest) ProtoMessage() {}
 
 func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[8]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -694,7 +757,7 @@ func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectRequest.ProtoReflect.Descriptor instead.
 func (*ConnectRequest) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{8}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ConnectRequest) GetMessage() isConnectRequest_Message {
@@ -767,7 +830,7 @@ type Relay struct {
 
 func (x *Relay) Reset() {
 	*x = Relay{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[9]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -779,7 +842,7 @@ func (x *Relay) String() string {
 func (*Relay) ProtoMessage() {}
 
 func (x *Relay) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[9]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -792,7 +855,7 @@ func (x *Relay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Relay.ProtoReflect.Descriptor instead.
 func (*Relay) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{9}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Relay) GetHost() string {
@@ -837,7 +900,7 @@ type ConnectResponse struct {
 
 func (x *ConnectResponse) Reset() {
 	*x = ConnectResponse{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[10]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -849,7 +912,7 @@ func (x *ConnectResponse) String() string {
 func (*ConnectResponse) ProtoMessage() {}
 
 func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[10]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -862,7 +925,7 @@ func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectResponse.ProtoReflect.Descriptor instead.
 func (*ConnectResponse) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{10}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ConnectResponse) GetMessage() isConnectResponse_Message {
@@ -933,7 +996,7 @@ type AuthenticateRequest struct {
 
 func (x *AuthenticateRequest) Reset() {
 	*x = AuthenticateRequest{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[11]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +1008,7 @@ func (x *AuthenticateRequest) String() string {
 func (*AuthenticateRequest) ProtoMessage() {}
 
 func (x *AuthenticateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[11]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +1021,7 @@ func (x *AuthenticateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateRequest.ProtoReflect.Descriptor instead.
 func (*AuthenticateRequest) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{11}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AuthenticateRequest) GetToken() string {
@@ -993,7 +1056,7 @@ type AuthenticateResponse struct {
 
 func (x *AuthenticateResponse) Reset() {
 	*x = AuthenticateResponse{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[12]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1005,7 +1068,7 @@ func (x *AuthenticateResponse) String() string {
 func (*AuthenticateResponse) ProtoMessage() {}
 
 func (x *AuthenticateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[12]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1018,7 +1081,7 @@ func (x *AuthenticateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateResponse.ProtoReflect.Descriptor instead.
 func (*AuthenticateResponse) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{12}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AuthenticateResponse) GetSessionId() string {
@@ -1051,7 +1114,7 @@ type GetNetworkSnapshotRequest struct {
 
 func (x *GetNetworkSnapshotRequest) Reset() {
 	*x = GetNetworkSnapshotRequest{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[13]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1063,7 +1126,7 @@ func (x *GetNetworkSnapshotRequest) String() string {
 func (*GetNetworkSnapshotRequest) ProtoMessage() {}
 
 func (x *GetNetworkSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[13]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1076,7 +1139,7 @@ func (x *GetNetworkSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNetworkSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*GetNetworkSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{13}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetNetworkSnapshotRequest) GetNetworkId() string {
@@ -1095,7 +1158,7 @@ type GetNetworkSnapshotResponse struct {
 
 func (x *GetNetworkSnapshotResponse) Reset() {
 	*x = GetNetworkSnapshotResponse{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[14]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1107,7 +1170,7 @@ func (x *GetNetworkSnapshotResponse) String() string {
 func (*GetNetworkSnapshotResponse) ProtoMessage() {}
 
 func (x *GetNetworkSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[14]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1120,7 +1183,7 @@ func (x *GetNetworkSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNetworkSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*GetNetworkSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{14}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetNetworkSnapshotResponse) GetSnapshot() *NetworkSnapshot {
@@ -1138,7 +1201,7 @@ type WatchChangesRequest struct {
 
 func (x *WatchChangesRequest) Reset() {
 	*x = WatchChangesRequest{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[15]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1150,7 +1213,7 @@ func (x *WatchChangesRequest) String() string {
 func (*WatchChangesRequest) ProtoMessage() {}
 
 func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[15]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1163,7 +1226,7 @@ func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchChangesRequest.ProtoReflect.Descriptor instead.
 func (*WatchChangesRequest) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{15}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{16}
 }
 
 type WatchChangesResponse struct {
@@ -1178,7 +1241,7 @@ type WatchChangesResponse struct {
 
 func (x *WatchChangesResponse) Reset() {
 	*x = WatchChangesResponse{}
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[16]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1190,7 +1253,7 @@ func (x *WatchChangesResponse) String() string {
 func (*WatchChangesResponse) ProtoMessage() {}
 
 func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sitka_v1_coordinator_proto_msgTypes[16]
+	mi := &file_sitka_v1_coordinator_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1203,7 +1266,7 @@ func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchChangesResponse.ProtoReflect.Descriptor instead.
 func (*WatchChangesResponse) Descriptor() ([]byte, []int) {
-	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{16}
+	return file_sitka_v1_coordinator_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WatchChangesResponse) GetAll() bool {
@@ -1251,7 +1314,7 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\tDnsRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x17\n" +
-	"\anode_id\x18\x03 \x01(\tR\x06nodeId\"\xd6\x02\n" +
+	"\anode_id\x18\x03 \x01(\tR\x06nodeId\"\xfc\x02\n" +
 	"\x0fNetworkSnapshot\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x12\n" +
@@ -1264,7 +1327,11 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\arecords\x18\b \x03(\v2\x13.sitka.v1.DnsRecordR\arecords\x12\x16\n" +
 	"\x06closed\x18\t \x01(\bR\x06closed\x12$\n" +
 	"\x05rules\x18\n" +
-	" \x03(\v2\x0e.sitka.v1.RuleR\x05rules\"\x95\x02\n" +
+	" \x03(\v2\x0e.sitka.v1.RuleR\x05rules\x12$\n" +
+	"\x05zones\x18\v \x03(\v2\x0e.sitka.v1.ZoneR\x05zones\"M\n" +
+	"\x04Zone\x12\x16\n" +
+	"\x06domain\x18\x01 \x01(\tR\x06domain\x12-\n" +
+	"\arecords\x18\x02 \x03(\v2\x13.sitka.v1.DnsRecordR\arecords\"\x95\x02\n" +
 	"\x04Rule\x12#\n" +
 	"\rfrom_everyone\x18\x01 \x01(\bR\ffromEveryone\x12\"\n" +
 	"\rfrom_node_ids\x18\x02 \x03(\tR\vfromNodeIds\x12#\n" +
@@ -1343,53 +1410,56 @@ func file_sitka_v1_coordinator_proto_rawDescGZIP() []byte {
 	return file_sitka_v1_coordinator_proto_rawDescData
 }
 
-var file_sitka_v1_coordinator_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_sitka_v1_coordinator_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_sitka_v1_coordinator_proto_goTypes = []any{
 	(*Node)(nil),                       // 0: sitka.v1.Node
 	(*DnsRecord)(nil),                  // 1: sitka.v1.DnsRecord
 	(*NetworkSnapshot)(nil),            // 2: sitka.v1.NetworkSnapshot
-	(*Rule)(nil),                       // 3: sitka.v1.Rule
-	(*PortRange)(nil),                  // 4: sitka.v1.PortRange
-	(*Hello)(nil),                      // 5: sitka.v1.Hello
-	(*Signal)(nil),                     // 6: sitka.v1.Signal
-	(*Keepalive)(nil),                  // 7: sitka.v1.Keepalive
-	(*ConnectRequest)(nil),             // 8: sitka.v1.ConnectRequest
-	(*Relay)(nil),                      // 9: sitka.v1.Relay
-	(*ConnectResponse)(nil),            // 10: sitka.v1.ConnectResponse
-	(*AuthenticateRequest)(nil),        // 11: sitka.v1.AuthenticateRequest
-	(*AuthenticateResponse)(nil),       // 12: sitka.v1.AuthenticateResponse
-	(*GetNetworkSnapshotRequest)(nil),  // 13: sitka.v1.GetNetworkSnapshotRequest
-	(*GetNetworkSnapshotResponse)(nil), // 14: sitka.v1.GetNetworkSnapshotResponse
-	(*WatchChangesRequest)(nil),        // 15: sitka.v1.WatchChangesRequest
-	(*WatchChangesResponse)(nil),       // 16: sitka.v1.WatchChangesResponse
-	(*timestamppb.Timestamp)(nil),      // 17: google.protobuf.Timestamp
+	(*Zone)(nil),                       // 3: sitka.v1.Zone
+	(*Rule)(nil),                       // 4: sitka.v1.Rule
+	(*PortRange)(nil),                  // 5: sitka.v1.PortRange
+	(*Hello)(nil),                      // 6: sitka.v1.Hello
+	(*Signal)(nil),                     // 7: sitka.v1.Signal
+	(*Keepalive)(nil),                  // 8: sitka.v1.Keepalive
+	(*ConnectRequest)(nil),             // 9: sitka.v1.ConnectRequest
+	(*Relay)(nil),                      // 10: sitka.v1.Relay
+	(*ConnectResponse)(nil),            // 11: sitka.v1.ConnectResponse
+	(*AuthenticateRequest)(nil),        // 12: sitka.v1.AuthenticateRequest
+	(*AuthenticateResponse)(nil),       // 13: sitka.v1.AuthenticateResponse
+	(*GetNetworkSnapshotRequest)(nil),  // 14: sitka.v1.GetNetworkSnapshotRequest
+	(*GetNetworkSnapshotResponse)(nil), // 15: sitka.v1.GetNetworkSnapshotResponse
+	(*WatchChangesRequest)(nil),        // 16: sitka.v1.WatchChangesRequest
+	(*WatchChangesResponse)(nil),       // 17: sitka.v1.WatchChangesResponse
+	(*timestamppb.Timestamp)(nil),      // 18: google.protobuf.Timestamp
 }
 var file_sitka_v1_coordinator_proto_depIdxs = []int32{
 	0,  // 0: sitka.v1.NetworkSnapshot.nodes:type_name -> sitka.v1.Node
 	1,  // 1: sitka.v1.NetworkSnapshot.records:type_name -> sitka.v1.DnsRecord
-	3,  // 2: sitka.v1.NetworkSnapshot.rules:type_name -> sitka.v1.Rule
-	4,  // 3: sitka.v1.Rule.ports:type_name -> sitka.v1.PortRange
-	5,  // 4: sitka.v1.ConnectRequest.hello:type_name -> sitka.v1.Hello
-	6,  // 5: sitka.v1.ConnectRequest.signal:type_name -> sitka.v1.Signal
-	7,  // 6: sitka.v1.ConnectRequest.keepalive:type_name -> sitka.v1.Keepalive
-	9,  // 7: sitka.v1.ConnectResponse.relay:type_name -> sitka.v1.Relay
-	2,  // 8: sitka.v1.ConnectResponse.snapshot:type_name -> sitka.v1.NetworkSnapshot
-	6,  // 9: sitka.v1.ConnectResponse.signal:type_name -> sitka.v1.Signal
-	17, // 10: sitka.v1.AuthenticateResponse.expires_at:type_name -> google.protobuf.Timestamp
-	2,  // 11: sitka.v1.GetNetworkSnapshotResponse.snapshot:type_name -> sitka.v1.NetworkSnapshot
-	8,  // 12: sitka.v1.CoordinatorService.Connect:input_type -> sitka.v1.ConnectRequest
-	11, // 13: sitka.v1.AccessService.Authenticate:input_type -> sitka.v1.AuthenticateRequest
-	13, // 14: sitka.v1.AccessService.GetNetworkSnapshot:input_type -> sitka.v1.GetNetworkSnapshotRequest
-	15, // 15: sitka.v1.AccessService.WatchChanges:input_type -> sitka.v1.WatchChangesRequest
-	10, // 16: sitka.v1.CoordinatorService.Connect:output_type -> sitka.v1.ConnectResponse
-	12, // 17: sitka.v1.AccessService.Authenticate:output_type -> sitka.v1.AuthenticateResponse
-	14, // 18: sitka.v1.AccessService.GetNetworkSnapshot:output_type -> sitka.v1.GetNetworkSnapshotResponse
-	16, // 19: sitka.v1.AccessService.WatchChanges:output_type -> sitka.v1.WatchChangesResponse
-	16, // [16:20] is the sub-list for method output_type
-	12, // [12:16] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	4,  // 2: sitka.v1.NetworkSnapshot.rules:type_name -> sitka.v1.Rule
+	3,  // 3: sitka.v1.NetworkSnapshot.zones:type_name -> sitka.v1.Zone
+	1,  // 4: sitka.v1.Zone.records:type_name -> sitka.v1.DnsRecord
+	5,  // 5: sitka.v1.Rule.ports:type_name -> sitka.v1.PortRange
+	6,  // 6: sitka.v1.ConnectRequest.hello:type_name -> sitka.v1.Hello
+	7,  // 7: sitka.v1.ConnectRequest.signal:type_name -> sitka.v1.Signal
+	8,  // 8: sitka.v1.ConnectRequest.keepalive:type_name -> sitka.v1.Keepalive
+	10, // 9: sitka.v1.ConnectResponse.relay:type_name -> sitka.v1.Relay
+	2,  // 10: sitka.v1.ConnectResponse.snapshot:type_name -> sitka.v1.NetworkSnapshot
+	7,  // 11: sitka.v1.ConnectResponse.signal:type_name -> sitka.v1.Signal
+	18, // 12: sitka.v1.AuthenticateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	2,  // 13: sitka.v1.GetNetworkSnapshotResponse.snapshot:type_name -> sitka.v1.NetworkSnapshot
+	9,  // 14: sitka.v1.CoordinatorService.Connect:input_type -> sitka.v1.ConnectRequest
+	12, // 15: sitka.v1.AccessService.Authenticate:input_type -> sitka.v1.AuthenticateRequest
+	14, // 16: sitka.v1.AccessService.GetNetworkSnapshot:input_type -> sitka.v1.GetNetworkSnapshotRequest
+	16, // 17: sitka.v1.AccessService.WatchChanges:input_type -> sitka.v1.WatchChangesRequest
+	11, // 18: sitka.v1.CoordinatorService.Connect:output_type -> sitka.v1.ConnectResponse
+	13, // 19: sitka.v1.AccessService.Authenticate:output_type -> sitka.v1.AuthenticateResponse
+	15, // 20: sitka.v1.AccessService.GetNetworkSnapshot:output_type -> sitka.v1.GetNetworkSnapshotResponse
+	17, // 21: sitka.v1.AccessService.WatchChanges:output_type -> sitka.v1.WatchChangesResponse
+	18, // [18:22] is the sub-list for method output_type
+	14, // [14:18] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_sitka_v1_coordinator_proto_init() }
@@ -1397,12 +1467,12 @@ func file_sitka_v1_coordinator_proto_init() {
 	if File_sitka_v1_coordinator_proto != nil {
 		return
 	}
-	file_sitka_v1_coordinator_proto_msgTypes[8].OneofWrappers = []any{
+	file_sitka_v1_coordinator_proto_msgTypes[9].OneofWrappers = []any{
 		(*ConnectRequest_Hello)(nil),
 		(*ConnectRequest_Signal)(nil),
 		(*ConnectRequest_Keepalive)(nil),
 	}
-	file_sitka_v1_coordinator_proto_msgTypes[10].OneofWrappers = []any{
+	file_sitka_v1_coordinator_proto_msgTypes[11].OneofWrappers = []any{
 		(*ConnectResponse_Relay)(nil),
 		(*ConnectResponse_Snapshot)(nil),
 		(*ConnectResponse_Signal)(nil),
@@ -1413,7 +1483,7 @@ func file_sitka_v1_coordinator_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sitka_v1_coordinator_proto_rawDesc), len(file_sitka_v1_coordinator_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
