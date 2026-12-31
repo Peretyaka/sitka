@@ -1,9 +1,11 @@
 import { Body, Controller, Delete, Get, Inject, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
+import * as answers from './answers.js';
 import { audit } from './audit.js';
-import { AdminGuard, CurrentUser, type User } from './auth.js';
+import { ManagerGuard, CurrentUser, type User } from './auth.js';
 import { DB, type AccessRuleTable, type Db } from './db.js';
 import { Validate } from './http.js';
+import { Operation } from './operation.js';
 import { managerRole } from './roles.js';
 
 /** Parses "443, 8000-8100" into sorted ranges without overlaps, or returns undefined. */
@@ -50,10 +52,11 @@ const ruleInput = z.object({
 
 /** What may pass in networks that are not open to everybody in them. */
 @Controller('v1/organizations/:org/rules')
-@UseGuards(AdminGuard)
+@UseGuards(ManagerGuard)
 export class AccessController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  @Operation('read', 'Access rules', answers.rules)
   @Get() async rules(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('access_rules as r').innerJoin('networks', 'networks.id', 'r.network_id')
@@ -61,12 +64,14 @@ export class AccessController {
       .leftJoin('nodes as target', 'target.id', 'r.to_node').leftJoin('network_routes as route', 'route.id', 'r.to_route')
       .select(['r.id', 'r.network_id', 'networks.name as network', 'r.from_kind', 'r.to_kind', 'r.protocol', 'r.ports'])
       .select((eb) => [
+        eb.fn.coalesce('r.from_group', 'r.from_user', 'r.from_node').as('from_id'), eb.fn.coalesce('r.to_node', 'r.to_route').as('to_id'),
         eb.fn.coalesce('groups.name', 'users.email', 'source.name').as('from'),
         eb.fn.coalesce('target.name', eb.cast<string>('route.cidr', 'text')).as('to'),
       ])
       .where('r.organization_id', '=', org).orderBy('networks.name').orderBy('r.from_kind').orderBy('from').orderBy('to').orderBy('r.id').execute();
   }
 
+  @Operation('networks', 'Add an access rule', answers.created)
   @Post() async addRule(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(ruleInput)) input: z.infer<typeof ruleInput>) {
     await managerRole(this.db, user, org);
     const { from, to, network_id, protocol, ports } = input;
@@ -82,6 +87,7 @@ export class AccessController {
     });
   }
 
+  @Operation('networks', 'Delete an access rule', answers.nothing)
   @Delete(':id') async removeRule(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     await managerRole(this.db, user, org);
     await this.db.transaction().execute(async (tx) => {

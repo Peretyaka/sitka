@@ -30,6 +30,7 @@ an organization.
 | **Routes** | Open subnets, sites and the internet through devices |
 | **Routers** | Make a server a gateway, add devices with plain WireGuard |
 | **DNS** | Add names for addresses of a network and of its routes, also [in your own domain](server.md#names-in-your-own-domain) |
+| **API keys** | Let scripts manage the organization, see [API](api.md) |
 | **Connections** | Who signed in and connected to networks, from which device and address |
 | **Log** | Who changed what in the organization |
 

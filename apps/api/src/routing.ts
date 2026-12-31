@@ -4,12 +4,14 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { allocateIp, lockNetwork } from './allocate.js';
+import * as answers from './answers.js';
 import { audit } from './audit.js';
-import { AdminGuard, CurrentUser, type User } from './auth.js';
+import { ManagerGuard, CurrentUser, type User } from './auth.js';
 import { DB, type Db } from './db.js';
 import { DOMAIN_SLOTS, toDomain } from './dns.js';
 import { Validate } from './http.js';
 import { isPrivate, overlaps, parseCidr } from './ip.js';
+import { Operation } from './operation.js';
 import { managerRole } from './roles.js';
 import { wireguardKey } from './validation.js';
 
@@ -63,7 +65,7 @@ function newKeyPair() {
 
 /** What a network reaches beyond Sitka's own clients: subnets and ordinary WireGuard devices. */
 @Controller('v1/organizations/:org')
-@UseGuards(AdminGuard)
+@UseGuards(ManagerGuard)
 export class RoutingController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
@@ -82,6 +84,7 @@ export class RoutingController {
     });
   }
 
+  @Operation('networks', 'Change access inside a network', answers.nothing)
   @Patch('networks/:id')
   async updateNetwork(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(networkChange)) input: z.infer<typeof networkChange>) {
     await managerRole(this.db, user, org);
@@ -93,13 +96,15 @@ export class RoutingController {
     return {};
   }
 
+  @Operation('read', 'Subnets behind devices', answers.routes)
   @Get('routes') async routes(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('network_routes').innerJoin('nodes', 'nodes.id', 'node_id').innerJoin('networks', 'networks.id', 'nodes.network_id')
-      .select(['network_routes.id', 'network_routes.cidr', 'nodes.name as node', 'networks.name as network'])
+      .select(['network_routes.id', 'network_routes.cidr', 'node_id', 'nodes.name as node', 'nodes.network_id', 'networks.name as network'])
       .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('network_routes.cidr').execute();
   }
 
+  @Operation('networks', 'Open a subnet behind a device', answers.created)
   @Post('routes')
   addRoute(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(routeInput)) input: z.infer<typeof routeInput>) {
     return this.onNode(user, org, input.node_id, async (tx, node, network) => {
@@ -112,6 +117,7 @@ export class RoutingController {
     });
   }
 
+  @Operation('networks', 'Close a subnet', answers.nothing)
   @Delete('routes/:id')
   async removeRoute(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     await managerRole(this.db, user, org);
@@ -125,14 +131,16 @@ export class RoutingController {
     return {};
   }
 
+  @Operation('read', 'Sites that open through devices', answers.sites)
   @Get('domains') async domains(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('network_domains').innerJoin('nodes', 'nodes.id', 'node_id').innerJoin('networks', 'networks.id', 'nodes.network_id')
-      .select(['network_domains.id', 'network_domains.domain', 'nodes.name as node', 'networks.name as network'])
+      .select(['network_domains.id', 'network_domains.domain', 'node_id', 'nodes.name as node', 'nodes.network_id', 'networks.name as network'])
       .where('nodes.organization_id', '=', org).orderBy('networks.name').orderBy('network_domains.domain').execute();
   }
 
   /** Offers people a way to a site through a device. Its owner and each person must agree. */
+  @Operation('networks', 'Offer a site through a device', answers.created)
   @Post('domains')
   addDomain(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(domainInput)) input: z.infer<typeof domainInput>) {
     return this.onNode(user, org, input.node_id, async (tx, node, network) => {
@@ -149,6 +157,7 @@ export class RoutingController {
     });
   }
 
+  @Operation('networks', 'Withdraw a site', answers.nothing)
   @Delete('domains/:id')
   async removeDomain(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     await managerRole(this.db, user, org);
@@ -165,13 +174,15 @@ export class RoutingController {
     });
   }
 
+  @Operation('read', 'Names added to networks', answers.records)
   @Get('dns-records') async records(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('network_records').innerJoin('networks', 'networks.id', 'network_id').leftJoin('network_zones', 'network_zones.id', 'zone_id')
-      .select(['network_records.id', 'network_records.name', 'ip', 'networks.name as network', 'network_zones.domain'])
+      .select(['network_records.id', 'network_records.name', 'ip', 'network_records.network_id', 'networks.name as network', 'zone_id', 'network_zones.domain'])
       .where('organization_id', '=', org).orderBy('networks.name').orderBy('network_zones.domain', (o) => o.asc().nullsFirst()).orderBy('network_records.name').execute();
   }
 
+  @Operation('read', 'Real domains in which networks have names', answers.zones)
   @Get('dns-zones') async zones(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('network_zones').innerJoin('networks', 'networks.id', 'network_id')
@@ -180,6 +191,7 @@ export class RoutingController {
   }
 
   /** Lets a network have names in a real domain. Each person decides whether to use them. */
+  @Operation('networks', 'Add a real domain to a network', answers.created)
   @Post('dns-zones')
   async addZone(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(zoneInput)) input: z.infer<typeof zoneInput>) {
     await managerRole(this.db, user, org);
@@ -191,6 +203,7 @@ export class RoutingController {
     });
   }
 
+  @Operation('networks', 'Remove a real domain with its names', answers.nothing)
   @Delete('dns-zones/:id')
   async removeZone(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     await managerRole(this.db, user, org);
@@ -204,6 +217,7 @@ export class RoutingController {
     return {};
   }
 
+  @Operation('networks', 'Add a name', answers.created)
   @Post('dns-records')
   async addRecord(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(recordInput)) input: z.infer<typeof recordInput>) {
     await managerRole(this.db, user, org);
@@ -224,6 +238,7 @@ export class RoutingController {
     });
   }
 
+  @Operation('networks', 'Remove a name', answers.nothing)
   @Delete('dns-records/:id')
   async removeRecord(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     await managerRole(this.db, user, org);
@@ -238,6 +253,7 @@ export class RoutingController {
   }
 
   /** Makes a server accept ordinary WireGuard devices at a public address, or stops that. */
+  @Operation('networks', 'Make a server a gateway for plain WireGuard, or stop that', answers.nothing)
   @Put('nodes/:id/gateway')
   setGateway(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(gatewayInput)) input: z.infer<typeof gatewayInput>) {
     return this.onNode(user, org, id, async (tx, node) => {
@@ -252,6 +268,7 @@ export class RoutingController {
   }
 
   /** Lets people reach the internet through a device, or stops that. Its owner must allow it too. */
+  @Operation('networks', 'Allow internet access through a device, or stop that', answers.nothing)
   @Put('nodes/:id/exit')
   setExit(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(exitInput)) input: z.infer<typeof exitInput>) {
     return this.onNode(user, org, id, async (tx, node) => {
@@ -263,6 +280,7 @@ export class RoutingController {
   }
 
   /** Adds a router or another device that runs plain WireGuard, and returns its configuration. */
+  @Operation('networks', 'Add a device with plain WireGuard', answers.wireguardDevice)
   @Post('wireguard-devices')
   addDevice(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(peerInput)) input: z.infer<typeof peerInput>) {
     return this.onNode(user, org, input.gateway_id, async (tx, gateway, network) => {
