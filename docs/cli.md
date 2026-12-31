@@ -36,6 +36,15 @@ app; how to install them: [Using the client](client.md).
 
 Routes to subnets need no command: they work as soon as the network is connected.
 
+## HTTPS for names in .sitka
+
+| Command | What it does |
+|---|---|
+| `sitka trust NETWORK` | Trust sites of the organization of this network, see [HTTPS for names in .sitka](server.md#https-for-names-in-sitka). It adds a certificate to the system and to browsers of this user |
+| `sitka trust` | List organizations that this computer trusts, and add them to browsers of this user |
+| `sitka untrust NETWORK` | Stop it. Signing out does the same |
+| `sitka certificate NETWORK DIRECTORY` | Write `sitka.crt` and `sitka.key` for a web server on this device. Files that are still good stay as they are |
+
 ## Offer something to a network
 
 | Command | What it does |
@@ -66,8 +75,10 @@ but not added.
 | `-socket` | `/run/sitka/sitkad.sock`, a named pipe on Windows | Where it listens for commands |
 | `-state` | `/var/lib/sitka`, on Windows `C:\ProgramData\Sitka` | Accounts and keys |
 | `-forward PORT=HOST:PORT` | | Publish a TCP service to the networks at the address of this device. May be repeated |
+| `-https PORT=HOST:PORT` | | Publish a web service over HTTPS with a certificate for the names of this device. May be repeated |
 | `-debug` | off | Log details of connections |
 | `-insecure-http` | off | Allow servers without TLS, for tests only |
+| `-distrust` | off | Take certificates of organizations off this system and exit. The uninstaller runs it |
 
 The command `sitka` finds another socket through the variable `SITKA_SOCKET`. The daemon connects by itself with
 `SITKA_SERVER`, `SITKA_KEY` and `SITKA_SHARE`, see [A node in a container](configuration.md#a-node-in-a-container).

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Linking, Pressable, Switch, Text, View } from 'react-native';
 import { exitsOf, nobody, peerState, type Network, type Status } from '@sitka/ui/local-api';
 import { call } from './core';
 import { Alert, Button, useAction } from './parts';
@@ -31,12 +31,12 @@ export function NetworkCard({ network: n, status: st, showAccount, busy, onToggl
           <Text style={[s.text, { color: c.link }]}>{open ? 'Hide details' : `${online} of ${st.peers.length} devices`}</Text>
         </Pressable>
       )}
-      {st?.ip && open && <Details status={st} onChange={onChange} />}
+      {st?.ip && open && <Details network={n} status={st} onChange={onChange} />}
     </View>
   );
 }
 
-function Details({ status: st, onChange }: { status: Status; onChange: () => Promise<void> }) {
+function Details({ network: n, status: st, onChange }: { network: Network; status: Status; onChange: () => Promise<void> }) {
   const { c, s } = useTheme();
   const { busy, error, run } = useAction();
   const exits = exitsOf(st);
@@ -95,6 +95,13 @@ function Details({ status: st, onChange }: { status: Status; onChange: () => Pro
                 trackColor={{ true: c.accent, false: c.line }} thumbColor="#fff" />
             </View>
           ))}
+        </View>
+      )}
+      {n.authority && (
+        <View style={[s.line, { gap: 8 }]}>
+          <Text style={s.h2}>HTTPS</Text>
+          <Text style={s.muted}>To open sites of {n.organization} in .sitka without warnings, add its certificate to this phone. Android lets only you do this; the page of your account has the file and the steps.</Text>
+          <Button onPress={() => { void Linking.openURL(`${n.server}/account/`).catch(() => {}); }}>Open the page</Button>
         </View>
       )}
       {exits.length > 0 && (

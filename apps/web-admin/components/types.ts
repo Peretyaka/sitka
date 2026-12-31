@@ -15,6 +15,7 @@ export interface AccessRule {
   to_kind: 'everything' | 'node' | 'route' | 'internet'; to: string | null; protocol: 'tcp' | 'udp' | 'icmp' | null; ports: string | null;
 }
 export interface DnsRecord { id: string; name: string; ip: string; network: string; domain: string | null }
+export interface Authority { name: string; certificate: string; fingerprint: string; created_at: string; expires_at: string }
 export interface DnsZone { id: string; domain: string; network_id: string; network: string }
 export interface LogEntry { id: string; at: string; actor: string | null; action: string; details: Record<string, unknown> }
 export interface Connection {

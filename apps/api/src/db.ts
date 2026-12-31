@@ -71,6 +71,9 @@ export interface Database {
     id: Generated<string>; organization_id: string; name: string; token_hash: Buffer; scope: Scope; created_by: string | null;
     created_at: Generated<Date>; expires_at: Date; used_at: Date | null;
   };
+  certificate_authorities: {
+    organization_id: string; name: string; certificate: string; private_key: string; created_at: Generated<Date>; expires_at: Date;
+  };
   audit_log: {
     id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string; actor_name: string | null;
     action: string; details: ColumnType<unknown, string>;

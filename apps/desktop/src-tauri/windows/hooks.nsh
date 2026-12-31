@@ -31,6 +31,8 @@
 !macro NSIS_HOOK_PREUNINSTALL
   nsExec::Exec 'net stop sitkad'
   Pop $0
+  nsExec::Exec '"$INSTDIR\sitkad.exe" -distrust' ; certificates of organizations
+  Pop $0
   nsExec::Exec 'sc delete sitkad'
   Pop $0
   nsExec::Exec 'netsh advfirewall firewall delete rule name="Sitka"'

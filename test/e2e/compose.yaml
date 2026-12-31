@@ -67,7 +67,7 @@ services:
     image: sitka-node:dev
     profiles: [admin-vpn]
     hostname: sitka-admin
-    command: [-insecure-http, -forward, 80=api-admin:3000]
+    command: [-insecure-http, -forward, 80=api-admin:3000, -https, 443=api-admin:3000]
     environment: {SITKA_SERVER: "http://sitka.test", SITKA_KEY: "${KEY:-}"}
     cap_drop: [ALL]
     cap_add: [NET_ADMIN, NET_BIND_SERVICE]

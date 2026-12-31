@@ -35,6 +35,8 @@ type Network struct {
 	Name         string       `json:"name"`
 	CIDR         netip.Prefix `json:"cidr"`
 	Organization string       `json:"organization"`
+	// The certificate authority of the organization in PEM, if it has HTTPS for names in .sitka.
+	Authority string `json:"authority,omitempty"`
 }
 
 type Node struct {
@@ -241,6 +243,15 @@ func (a Account) Join(ctx context.Context, network, name, publicKey string) (n N
 	err = a.call(ctx, "POST", "/v1/networks/"+url.PathEscape(network)+"/join",
 		map[string]string{"name": name, "public_key": publicKey}, &n)
 	return n, err
+}
+
+// Certificate asks for a certificate for the sites of a node. The node is told by its
+// WireGuard key; the certificate is for another one, a public key in base64 of SPKI.
+func (a Account) Certificate(ctx context.Context, network, node, key string) (string, error) {
+	var out struct{ Certificate string }
+	err := a.call(ctx, "POST", "/v1/networks/"+url.PathEscape(network)+"/certificate",
+		map[string]string{"public_key": node, "certificate_key": key}, &out)
+	return out.Certificate, err
 }
 
 // Coordinate opens the stream that keeps a node informed about its network. The

@@ -16,6 +16,9 @@ export async function call<K extends keyof Calls>(name: K, request: Request = {}
   }
 }
 
+/** Gives browsers of this user the certificates that the system trusts. Only Linux needs it. */
+export const syncBrowsers = () => invoke('sync_browsers').catch((e) => { throw new Error(sentence(String(e))); });
+
 export const openInBrowser = (url: string) => invoke('open_in_browser', { url });
 
 /** The version to update to. Always null on Linux, where the package manager updates the app. */

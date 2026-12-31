@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Form } from '@sitka/ui';
 import { DangerButton, date, Links, Log, Table, useData } from './common';
 import type { SectionProps } from './panel';
-import type { Device, EnrollmentKey, Group, DnsRecord, DnsZone, LogEntry, Member, Network, Role, Route, Site } from './types';
+import type { Authority, Device, EnrollmentKey, Group, DnsRecord, DnsZone, LogEntry, Member, Network, Role, Route, Site } from './types';
 
 export function Members({ org, me }: SectionProps) {
   const { data, change, busy, error } = useData<{ members: Member[] }>({ members: `${org}/members` });
@@ -294,6 +294,33 @@ export function Names({ org }: SectionProps) {
             </tr>
           ))}
         </Table>
+      )}
+      <Https org={org} />
+    </>
+  );
+}
+
+/** The certificate authority of the organization. */
+function Https({ org }: { org: string }) {
+  const { data, change, busy, error } = useData<{ https: { authority: Authority | null } }>({ https: `${org}/authority` });
+  const authority = data?.https.authority;
+  return (
+    <>
+      <h2 style={{ marginTop: '2rem' }}>HTTPS</h2>
+      <p className="muted">
+        Public authorities give no certificates for names in .sitka. The organization can have an authority of its own: servers with Sitka then get certificates by themselves, and each person decides in the app whether to trust them. It works only for names that end with .sitka, and cannot stand for any other site.
+      </p>
+      <Alert>{error}</Alert>
+      {data && !authority && <button className="primary" disabled={busy} onClick={() => change('POST', `${org}/authority`)}>Turn on HTTPS</button>}
+      {authority && (
+        <div className="card">
+          <p><b>{authority.name}</b> <span className="muted">works until {date(authority.expires_at)}</span></p>
+          <p className="muted">SHA-256: <code style={{ overflowWrap: 'anywhere' }}>{authority.fingerprint}</code></p>
+          <div className="row">
+            <a href={`data:application/x-x509-ca-cert;base64,${btoa(authority.certificate)}`} download={`${authority.name}.crt`}>Download the certificate</a>
+            <DangerButton disabled={busy} confirm="Turn off HTTPS? Devices stop trusting the certificate, and servers get no new ones. If you turn it on again, everybody has to agree again." onClick={() => change('DELETE', `${org}/authority`)}>Turn off</DangerButton>
+          </div>
+        </div>
       )}
     </>
   );

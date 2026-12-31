@@ -57,6 +57,11 @@ func (d *Daemon) Calls() map[string]func(context.Context, Request) (any, error) 
 		}
 		return nil, d.Exit(ctx, r.Network, r.Email, r.Device)
 	})
+	for name, on := range map[string]bool{"trust": true, "untrust": false} {
+		handle(name, func(ctx context.Context, r Request) (any, error) { return nil, d.Trust(ctx, r.Network, r.Email, on) })
+	}
+	handle("authorities", func(context.Context, Request) (any, error) { return d.Authorities(), nil })
+	handle("certificate", func(_ context.Context, r Request) (any, error) { return d.Certificate(r.Network, r.Email) })
 	handle("status", func(context.Context, Request) (any, error) { return d.Status(), nil })
 	return calls
 }

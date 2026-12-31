@@ -9,6 +9,7 @@ import {
 } from './auth.js';
 import { checkPassword, signedIn } from './connections.js';
 import { DB, type Db } from './db.js';
+import { toLabel } from './dns.js';
 import { ACCOUNT_PAGE } from './device.js';
 import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
@@ -71,6 +72,25 @@ export class AccountController {
       ...nodes.filter((n) => !n.session_id || !live.has(n.session_id))
         .map((n) => ({ id: n.id, name: n.name, created_at: n.created_at, signed_in: false, networks: [show(n)] })),
     ];
+  }
+
+  /** Certificates that a person can add to a device by hand, for sites in .sitka. */
+  @Get('authorities') authorities(@CurrentUser() user: User) {
+    return this.reachable(user).select(['organizations.id', 'organizations.name as organization']).orderBy('organizations.name').execute();
+  }
+
+  @Get('authorities/:id')
+  async authority(@CurrentUser() user: User, @Param('id') id: string, @Res() res: Response) {
+    const row = await this.reachable(user).select(['certificate', 'ca.name']).where('organizations.id', '=', id).executeTakeFirst();
+    if (!row) throw new NotFoundException('not found');
+    // Android and iOS recognise the type, others the extension.
+    res.set({ 'content-type': 'application/x-x509-ca-cert', 'content-disposition': `attachment; filename="${toLabel(row.name)}.crt"` }).send(row.certificate);
+  }
+
+  private reachable(user: User) {
+    return this.db.selectFrom('certificate_authorities as ca').innerJoin('organizations', 'organizations.id', 'ca.organization_id')
+      .where((eb) => eb('ca.organization_id', 'in', eb.selectFrom('network_access').innerJoin('networks', 'networks.id', 'network_id')
+        .select('networks.organization_id').where('user_id', '=', user.id)));
   }
 
   /** Signs a device out and removes it from its networks. */

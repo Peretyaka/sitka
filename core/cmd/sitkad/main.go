@@ -40,7 +40,16 @@ func run(ctx context.Context) error {
 		forwards = append(forwards, rule)
 		return nil
 	})
+	var sites []string
+	flag.Func("https", "publish a web service to the networks over HTTPS, PORT=HOST:PORT; may be repeated", func(rule string) error {
+		sites = append(sites, rule)
+		return nil
+	})
+	distrust := flag.Bool("distrust", false, "take the certificates of all organizations off this system and exit; for the uninstaller")
 	flag.Parse()
+	if *distrust {
+		return daemon.DistrustAll(*dir)
+	}
 	if *debug {
 		slog.SetLogLoggerLevel(slog.LevelDebug)
 	}
@@ -56,6 +65,12 @@ func run(ctx context.Context) error {
 	}
 	for _, rule := range forwards {
 		if err := d.Forward(ctx, rule); err != nil {
+			ln.Close()
+			return errors.Join(err, d.Close())
+		}
+	}
+	for _, rule := range sites {
+		if err := d.ServeHTTPS(ctx, rule); err != nil {
 			ln.Close()
 			return errors.Join(err, d.Close())
 		}

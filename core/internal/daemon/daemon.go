@@ -42,12 +42,15 @@ type Daemon struct {
 	exitErr  error       // guarded by names
 	resolves atomic.Bool // the system asks us about domains
 
-	ops sync.Mutex // serialises user operations
+	ops   sync.Mutex // serialises user operations
+	trust sync.Mutex // orders changes to what the system trusts
 
 	mu      sync.Mutex // guards the fields below; never held during network calls
 	state   state
 	tunnels map[*link]*tunnel
 	used    map[*link][]netip.Prefix // local prefixes reserved by links; the network comes first
+	// Of this device, for its sites.
+	certificates map[*link]*siteCertificate
 }
 
 // Open creates the interface and restores networks that were up. insecure
@@ -282,15 +285,18 @@ func (d *Daemon) Share(name, email, subnet string, on bool) error {
 }
 
 // inVPN reports whether the host routes an address into one of the networks.
-func (d *Daemon) inVPN(a netip.Addr) bool {
+func (d *Daemon) inVPN(a netip.Addr) bool { return d.linkAt(a) != nil }
+
+// linkAt returns the network into which the host routes an address, or nil.
+func (d *Daemon) linkAt(a netip.Addr) *link {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, prefixes := range d.used {
+	for l, prefixes := range d.used {
 		if slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(a) }) {
-			return true
+			return l
 		}
 	}
-	return false
+	return nil
 }
 
 // Login signs in with a password.
@@ -390,9 +396,20 @@ func (d *Daemon) Logout(ctx context.Context, server, email string) error {
 	d.mu.Lock()
 	d.state.removeAccount(a.Server, a.Email)
 	d.state.Links = slices.DeleteFunc(d.state.Links, func(l *link) bool { return slices.Contains(links, l) })
+	for _, l := range links {
+		delete(d.certificates, l)
+	}
 	err = d.state.save(d.path)
+	last := !slices.ContainsFunc(d.state.Accounts, func(o client.Account) bool { return o.Server == a.Server })
+	trusts := len(d.state.Trusted) > 0
 	d.mu.Unlock()
 	d.updateNames()
+	switch {
+	case trusts && last:
+		d.forgetAuthorities(map[string]bool{a.Server: true}, nil)
+	case trusts:
+		d.Networks(ctx) // another account may still be in the organization
+	}
 	return err
 }
 
@@ -413,25 +430,38 @@ type Available struct {
 	Server string `json:"server"`
 	Email  string `json:"email"`
 	Up     bool   `json:"up"`
+	// This computer trusts sites of the organization in .sitka.
+	Trusted bool `json:"trusted"`
 }
 
 // Networks lists networks of every account. A server that fails is reported in
 // problems and does not hide the others.
 func (d *Daemon) Networks(ctx context.Context) (out []Available, problems []string) {
-	return d.networks(ctx, "", "")
+	out, problems, answered := d.ask(ctx, "", "")
+	d.forgetAuthorities(answered, out)
+	return out, problems
 }
 
 // networks asks all servers at once. With a name it leaves out accounts that
 // cannot have this network, and does not wait for the others once it is found:
 // a server that is down must not hold up networks of another one.
 func (d *Daemon) networks(ctx context.Context, name, email string) (out []Available, problems []string) {
+	out, problems, _ = d.ask(ctx, name, email)
+	return out, problems
+}
+
+// ask also tells which servers have answered for all accounts.
+func (d *Daemon) ask(ctx context.Context, name, email string) (out []Available, problems []string, answered map[string]bool) {
 	d.mu.Lock()
 	accounts := slices.DeleteFunc(slices.Clone(d.state.Accounts), func(a client.Account) bool {
 		_, host, _ := strings.Cut(a.Server, "://")
 		return email != "" && !strings.EqualFold(email, a.Email) ||
 			strings.Count(name, "/") == 2 && !strings.HasPrefix(name, host+"/")
 	})
-	up := map[[3]string]bool{}
+	up, trusted := map[[3]string]bool{}, map[[2]string]bool{}
+	for _, t := range d.state.Trusted {
+		trusted[[2]string{t.Server, t.Certificate}] = true
+	}
 	for l := range d.tunnels {
 		up[[3]string{l.Server, l.Email, l.NetworkID}] = true
 	}
@@ -458,15 +488,20 @@ func (d *Daemon) networks(ctx context.Context, name, email string) (out []Availa
 			break // an id and an email mean one network
 		}
 	}
+	answered = map[string]bool{}
+	for _, a := range accounts {
+		answered[a.Server] = true
+	}
 	for i, a := range accounts { // in the order of accounts
 		if err := all[i].err; err != nil {
+			answered[a.Server] = false
 			problems = append(problems, fmt.Sprintf("%s (%s): %v", a.Server, a.Email, err))
 		}
 		for _, n := range all[i].networks {
-			out = append(out, Available{n, a.Server, a.Email, up[[3]string{a.Server, a.Email, n.ID}]})
+			out = append(out, Available{n, a.Server, a.Email, up[[3]string{a.Server, a.Email, n.ID}], trusted[[2]string{a.Server, n.Authority}]})
 		}
 	}
-	return out, problems
+	return out, problems, answered
 }
 
 // named reports whether a network is what the user asked for: a name,

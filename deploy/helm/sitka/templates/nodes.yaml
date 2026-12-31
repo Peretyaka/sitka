@@ -62,9 +62,15 @@ spec:
             {{- if $n.forwardAdmin }}
             - -forward
             - 80={{ include "sitka.name" $ }}-api-admin:3000
+            - -https
+            - 443={{ include "sitka.name" $ }}-api-admin:3000
             {{- end }}
             {{- range $n.forward }}
             - -forward
+            - {{ . | quote }}
+            {{- end }}
+            {{- range $n.https }}
+            - -https
             - {{ . | quote }}
             {{- end }}
             {{- range $n.extraArgs }}

@@ -33,7 +33,7 @@ func TestForwardServesNetworksOnly(t *testing.T) {
 	}()
 	var inside atomic.Bool
 	ln := listen()
-	go serveForward(t.Context(), ln, service.Addr().String(), func(netip.Addr) bool { return inside.Load() })
+	go serveForward(t.Context(), networkListener{ln, func(netip.Addr) bool { return inside.Load() }}, service.Addr().String())
 
 	ask := func() string {
 		c, err := net.Dial("tcp", ln.Addr().String())

@@ -37,6 +37,7 @@ type link struct {
 type state struct {
 	Accounts []client.Account `json:"accounts"`
 	Links    []*link          `json:"links"`
+	Trusted  []Authority      `json:"trusted,omitempty"`
 	// Where servers were found last, see the package direct.
 	Addresses map[string]netip.Addr `json:"addresses,omitempty"`
 }

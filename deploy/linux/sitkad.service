@@ -9,11 +9,13 @@ Restart=on-failure
 StateDirectory=sitka
 StateDirectoryMode=0700
 RuntimeDirectory=sitka
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN CAP_NET_BIND_SERVICE
 DeviceAllow=/dev/net/tun rw
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+# For "sitka trust": certificates of the system on Fedora and on Debian
+ReadWritePaths=-/etc/pki/ca-trust -/etc/pki/tls/certs -/usr/local/share/ca-certificates -/etc/ssl/certs
 PrivateTmp=yes
 
 [Install]

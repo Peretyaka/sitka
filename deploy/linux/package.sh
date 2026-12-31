@@ -45,9 +45,10 @@ contents:
   - {src: apps/desktop/src-tauri/icons/128x128@2x.png, dst: /usr/share/icons/hicolor/256x256@2/apps/sitka-desktop.png, file_info: {mode: 0644}}
   - {src: LICENSE, dst: /usr/share/doc/sitka-desktop/copyright, file_info: {mode: 0644}}
 overrides:
-  deb: {depends: ["sitka (= $VERSION)", libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1]}
+  deb: {depends: ["sitka (= $VERSION)", libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1], recommends: [libnss3-tools]}
   rpm:
     depends: ["sitka = $VERSION", "libwebkit2gtk-4.1.so.0()(64bit)", "libgtk-3.so.0()(64bit)", "libayatana-appindicator3.so.1()(64bit)"]
+    recommends: [nss-tools] # certutil, for certificates in browsers
 YAML
       *) echo "unknown package $name" >&2; exit 2 ;;
     esac

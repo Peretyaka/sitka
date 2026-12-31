@@ -9,6 +9,7 @@ import { requireEnv } from './db.js';
 export const providerPlace = (id: string) => `identity_providers/${id}`;
 export const signinPlace = (userCode: string) => `device_signins/${userCode}`;
 export const sessionPlace = (id: string) => `sessions/${id}`;
+export const authorityPlace = (organizationId: string) => `certificate_authorities/${organizationId}`;
 export const totpPlace = (userId: string) => `admin_totp/${userId}`;
 
 const VERSION = 'v1:';

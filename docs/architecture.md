@@ -61,6 +61,13 @@ rules.
 - **API keys** let scripts use a part of the admin API. A handler accepts them only if it is marked with `@Operation`, which
   also puts it into the OpenAPI description, so nothing is open to keys by accident. A key acts as an admin of one
   organization, never as an owner, and cannot manage keys. The public process has no access to their table.
+- **Certificates for `.sitka`** (`certificates.ts`, `authority.ts`): an organization can have an authority with name constraints
+  for `sitka`, all IP addresses excluded, only for TLS servers. A node sends a public key, and the server alone chooses
+  the names: those that lead to the node or to a subnet behind it. The key of the authority is encrypted with `SECRETS_KEY`, but the
+  public process signs with it. Whoever takes over that process can pose as any site in `.sitka` for people who trust the
+  organization, and as no other site.
+- Any user of a computer with Sitka may add a server, so `sitkad` does not believe servers: before it adds an authority to the
+  system it checks these limits itself (`trust.go`) and refuses anything wider.
 - Failed attempts in 15 minutes: 20 per email, 30 per address (per /64 for IPv6), 10 per TOTP code. As a
   consequence, an outsider can block password sign-in for somebody for a while, but not SSO.
 - A device removed by an administrator does not come back with its old key. The owner can add it again by
