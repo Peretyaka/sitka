@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Alert, Form, useAction } from '@sitka/ui';
-import { exitsOf, peerState, type Network, type Status } from '@sitka/ui/local-api';
+import { exitsOf, nobody, peerState, type Network, type Status } from '@sitka/ui/local-api';
 import { call } from './daemon';
 
 const INTERNET = '0.0.0.0/0';
@@ -59,7 +59,7 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
       <Alert>{error}</Alert>
       {s.local !== s.real && <p className="muted">Addresses {s.real} are shown as {s.local}, because another network uses the same ones.</p>}
       {s.domain && <p className="muted">{s.dns ? `Names end with .${s.domain}` : `Names ending with .${s.domain} need systemd-resolved, which this system does not use.`}</p>}
-      {s.peers.length === 0 ? <p className="muted">No other devices yet.</p> : (
+      {s.peers.length === 0 ? <p className="muted">{nobody(s)}</p> : (
         <table>
           <tbody>
             {s.peers.map((p) => {

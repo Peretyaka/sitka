@@ -13,6 +13,8 @@ export interface Status extends Account {
   peers: Peer[]; routes: { real: string; local: string; via: string }[];
   sites: Site[]; shared_sites: string[]; offered_sites: string[];
   shared: string[]; offered: string[]; exits: string[]; exit?: string; exit_ready: boolean;
+  /** Only what the rules of the network allow can pass. */
+  closed?: boolean;
 }
 export interface SignIn { server: string; url: string; code: string; secret: string; expires_in: number }
 
@@ -34,6 +36,7 @@ export const accountKey = (a: Account) => `${a.server} ${a.email}`;
 export const networkKey = (n: Account & { id: string }) => `${accountKey(n)} ${n.id}`;
 export const host = (server: string) => server.replace(/^https?:\/\//, '');
 export const serverUrl = (typed: string) => { const s = typed.trim(); return s.includes('://') ? s : `https://${s}`; };
+export const nobody = (s: Status) => (s.closed ? 'No rule gives you access to devices here yet. Ask the administrator.' : 'No other devices yet.');
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Networks of the servers, and connected ones whose server does not answer now. */

@@ -13,7 +13,8 @@ import { isPrivate, overlaps, parseCidr } from './ip.js';
 import { managerRole } from './roles.js';
 import { wireguardKey } from './validation.js';
 
-const isolationInput = z.object({ isolated: z.boolean() });
+const networkChange = z.object({ isolated: z.boolean(), open: z.boolean() }).partial()
+  .refine((input) => Object.keys(input).length > 0, 'nothing to change');
 const routeInput = z.object({
   node_id: z.uuid(),
   cidr: z.string().transform((value, ctx) => {
@@ -77,7 +78,7 @@ export class RoutingController {
   }
 
   @Patch('networks/:id')
-  async setIsolation(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(isolationInput)) input: z.infer<typeof isolationInput>) {
+  async updateNetwork(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string, @Body(new Validate(networkChange)) input: z.infer<typeof networkChange>) {
     await managerRole(this.db, user, org);
     await this.db.transaction().execute(async (tx) => {
       const row = await tx.updateTable('networks').set(input).where('organization_id', '=', org).where('id', '=', id).returning(['id', 'name']).executeTakeFirst();

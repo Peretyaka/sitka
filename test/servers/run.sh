@@ -38,7 +38,7 @@ prepare() { # server email of the second member
   secret=$(api "$1" POST /mfa/setup | jq -r .secret)
   api "$1" POST /mfa/verify "{\"code\":\"$(python3 ../e2e/totp.py "$secret")\"}" >/dev/null
   org=$(api "$1" GET /me | jq -r '.organizations[0].id')
-  net=$(api "$1" POST "/organizations/$org/networks" '{"name":"office","cidr":"10.7.0.0/24"}' | jq -r .id)
+  net=$(api "$1" POST "/organizations/$org/networks" '{"name":"office","cidr":"10.7.0.0/24","open":true}' | jq -r .id)
   for email in "$2" alice@example.com; do
     id=$(api "$1" POST "/organizations/$org/members" "{\"email\":\"$email\",\"password\":\"$PASS\"}" | jq -r .id)
     api "$1" PUT "/organizations/$org/network-users/$net/$id" >/dev/null

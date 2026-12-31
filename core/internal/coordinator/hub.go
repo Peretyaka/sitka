@@ -1,5 +1,6 @@
 // Package coordinator keeps connected nodes informed about their networks and
-// passes signals between them. It holds no access rules: the api decides.
+// passes signals between them. The api decides about access; the hub only leaves out of a
+// view what does not concern the node.
 package coordinator
 
 import (
@@ -30,6 +31,7 @@ const (
 )
 
 var (
+	errOld      = connect.NewError(connect.CodePermissionDenied, errors.New("this network has access rules, which this version of Sitka does not know: update it"))
 	errRevoked  = connect.NewError(connect.CodePermissionDenied, errors.New("no access to this network"))
 	errSession  = connect.NewError(connect.CodeUnauthenticated, errors.New("session is closed"))
 	errReplaced = connect.NewError(connect.CodeAborted, errors.New("the node connected again"))
@@ -59,6 +61,7 @@ type network struct {
 // peerConn is one connected node.
 type peerConn struct {
 	node, session, token string
+	rules                bool // applies them
 	net                  *network
 	changed              chan struct{} // a new snapshot is available
 	signals              chan *pb.Signal
@@ -143,7 +146,7 @@ func (h *Hub) Connect(ctx context.Context, stream *connect.BidiStream[pb.Connect
 	}
 
 	c := &peerConn{
-		node: hello.NodeId, session: auth.Msg.SessionId, token: hello.Token,
+		node: hello.NodeId, session: auth.Msg.SessionId, token: hello.Token, rules: hello.AppliesRules,
 		changed: make(chan struct{}, 1), signals: make(chan *pb.Signal, signalQueue), kicked: make(chan error, 1),
 	}
 	h.join(auth.Msg.NetworkId, c)
@@ -265,6 +268,8 @@ func (h *Hub) update(ctx context.Context, n *network) error {
 	for id, c := range n.conns {
 		if !slices.ContainsFunc(snapshot.Nodes, func(node *pb.Node) bool { return node.Id == id }) {
 			c.kick(errRevoked)
+		} else if snapshot.Closed && !c.rules {
+			c.kick(errOld)
 		}
 	}
 	n.announce()
@@ -286,6 +291,9 @@ func (h *Hub) view(c *peerConn) *pb.NetworkSnapshot {
 		})
 		s.Records = slices.DeleteFunc(s.Records, func(r *pb.DnsRecord) bool { return hidden[r.NodeId] })
 	}
+	if s.Closed {
+		related(s, c.node)
+	}
 	for _, node := range s.Nodes {
 		id := node.Id
 		if node.GatewayNodeId != "" {
@@ -294,6 +302,65 @@ func (h *Hub) view(c *peerConn) *pb.NetworkSnapshot {
 		node.Online = c.net.conns[id] != nil
 	}
 	return s
+}
+
+// related leaves in a snapshot what rules connect with one node or with the devices attached
+// to it, in either direction. Others do not learn its key, so they cannot even connect.
+func related(s *pb.NetworkSnapshot, self string) {
+	mine, gateway := map[string]bool{}, map[string]string{}
+	for _, n := range s.Nodes {
+		mine[n.Id] = n.Id == self || n.GatewayNodeId == self
+		gateway[n.Id] = n.GatewayNodeId
+	}
+	seen := map[string]bool{}
+	see := func(id string) { seen[id], seen[gateway[id]] = true, true }
+	type target struct {
+		node, route string
+		internet    bool
+	}
+	everything, open, sends := false, map[target]bool{}, map[string]bool{} // what this side reaches, and who reaches it
+	var rules []*pb.Rule
+	for _, r := range s.Rules {
+		if r.FromEveryone {
+			for _, n := range s.Nodes {
+				r.FromNodeIds = append(r.FromNodeIds, n.Id)
+			}
+		}
+		if slices.ContainsFunc(r.FromNodeIds, func(id string) bool { return mine[id] }) {
+			if everything = everything || r.ToEverything; !r.ToEverything {
+				see(r.ToNodeId)
+				open[target{r.ToNodeId, r.ToRoute, r.ToInternet}] = true
+			}
+		}
+		if r.ToEverything || mine[r.ToNodeId] {
+			for _, id := range r.FromNodeIds {
+				see(id)
+				sends[id] = true
+			}
+			rules = append(rules, r)
+		}
+		if r.FromEveryone {
+			r.FromNodeIds = nil
+		}
+	}
+	s.Rules = rules
+	hidden := map[string]bool{}
+	s.Nodes = slices.DeleteFunc(s.Nodes, func(n *pb.Node) bool {
+		hidden[n.Id] = !mine[n.Id] && !everything && !seen[n.Id]
+		return hidden[n.Id]
+	})
+	s.Records = slices.DeleteFunc(s.Records, func(r *pb.DnsRecord) bool { return hidden[r.NodeId] })
+	for _, n := range s.Nodes {
+		if mine[n.Id] || everything {
+			continue
+		}
+		if !open[target{n.Id, "", true}] {
+			n.Exit, n.Domains, n.DomainsCidr = false, nil, ""
+		}
+		if !sends[n.Id] { // otherwise its subnets may be senders
+			n.Routes = slices.DeleteFunc(n.Routes, func(r string) bool { return !open[target{n.Id, r, false}] })
+		}
+	}
 }
 
 // forward passes a signal to another connected node of the same network.

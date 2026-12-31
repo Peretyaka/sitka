@@ -24,6 +24,7 @@ an organization.
 | **Members** | Add a person by email. Without a password they can sign in only through a [sign-in service](sso.md) |
 | **Groups** | Put members together, to give them the same networks |
 | **Networks** | Create a network with a name and an IPv4 range from /8 to /30, give access to groups and people, isolate people from each other |
+| **Rules** | Say who reaches what inside a network, see [Rules](#rules) |
 | **Devices** | See all devices with their addresses and names, remove one |
 | **Server keys** | Create a key that adds servers to one network. It is shown once |
 | **Routes** | Open subnets, sites and the internet through devices |
@@ -42,6 +43,27 @@ an organization.
 | **Groups of services** | Let groups at a sign-in service decide about members, admins and groups, see [Groups of the service](sso.md#groups-of-the-service) |
 | **Sign-ins** | All sign-ins to the server, refused ones too |
 | **Platform log** | Who changed what in the platform |
+
+## Rules
+
+A new network is closed: only what its rules allow can pass. In **Rules** choose the network and say who may open
+connections to what:
+
+- **Who**: everyone in the network, a group, a person, a server or a router. A router stands also for the subnets behind it.
+- **Reaches**: everything, one device, one subnet of **Routes**, or sites and the internet through a device. A rule for a device
+  does not open the subnets behind it.
+- **Protocol and ports**: any, TCP or UDP with ports such as `443, 8000-8100`, or ping.
+
+A rule works in one direction, and answers need no rule. Rules only add: there are none that forbid. A rule does not give
+access to the network itself, that is in **Networks**. People see only devices with which some rule connects them.
+A rule goes away together with the group, person, device or route in it, also when a device is removed and added again.
+
+**Access** at the top of the section switches a network between rules and full access. Networks made before rules existed have
+full access. To close one, add its rules first, then choose **By rules**. Connections that are open at that moment have to be
+opened again, and devices with a version of Sitka that does not know rules are disconnected until they are updated.
+
+The device that receives a connection checks the rules, and for plain WireGuard devices their gateway does. So rules protect a
+device from others, but not from the person who controls that very device.
 
 ## Connections
 

@@ -78,9 +78,12 @@ export function Networks({ org }: SectionProps) {
   return (
     <>
       <Alert>{error}</Alert>
-      <Form className="card row" onSubmit={(values) => change('POST', `${org}/networks`, values)}>
+      <Form className="card row" onSubmit={({ access, ...values }) => change('POST', `${org}/networks`, { ...values, open: access === 'open' })}>
         <label>Name<input name="name" maxLength={100} required /></label>
         <label>Addresses<input name="cidr" placeholder="10.7.0.0/24" required /></label>
+        <label>Access inside
+          <select name="access"><option value="rules">By rules</option><option value="open">Full: everybody reaches everything</option></select>
+        </label>
         <button className="primary" disabled={busy}>Create network</button>
       </Form>
       <div className="list">
@@ -90,6 +93,9 @@ export function Networks({ org }: SectionProps) {
               <h2>{n.name} <code className="muted">{n.cidr}</code></h2>
               <DangerButton disabled={busy} confirm={`Delete the network ${n.name}? All its devices will be disconnected.`} onClick={() => change('DELETE', `${org}/networks/${n.id}`)}>Delete</DangerButton>
             </div>
+            <p className="muted">
+              {n.open ? 'Everybody here reaches everything' : <>Only what <a href={`#${org.split('/').at(-1)}/Rules`}>rules</a> allow can pass</>}
+            </p>
             <Links title="Groups" all={data.groups.map((g) => ({ id: g.id, label: g.name }))} linked={n.groups} busy={busy} onChange={(method, id) => change(method, `${org}/network-groups/${n.id}/${id}`)} />
             <label className="check" style={{ marginTop: '.6rem' }}>
               <input type="checkbox" checked={n.isolated} disabled={busy} onChange={(e) => change('PATCH', `${org}/networks/${n.id}`, { isolated: e.target.checked })} />

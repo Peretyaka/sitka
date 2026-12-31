@@ -171,8 +171,23 @@ interface. The interface makes the same calls as the desktop one, but without a 
 
 ## Networks are the boundary
 
-There are no separate access policies. A client keeps several networks at once and a server can be in several as
-well, so different access means different networks. Limiting ports is left to the firewall of the server.
+A client keeps several networks at once and a server can be in several as well, so different access can mean
+different networks. Within a network either everybody reaches everything, or only what rules allow can pass.
+
+### Rules
+
+- A rule names a group, a person, a device or everyone, and a device, a subnet, the way out through a device or
+  everything, with a protocol and ports. `api-internal` replaces people and groups by their devices in the snapshot.
+- `coordinator` leaves out of a node's snapshot the nodes that no rule connects with it in either direction. Neither side
+  has the key of the other, so there is no tunnel between them at all.
+- The receiving node checks every packet after decryption (`core/internal/mux/filter.go`): WireGuard has tied the source
+  address to the key of the peer, so it cannot be forged. The sender is not trusted to check anything. A gateway does
+  this for the plain WireGuard devices attached to it.
+- The node remembers connections that it has opened itself, and lets answers and ICMP errors about them pass. When a
+  rule goes away, connections that it allowed stop at once. After a restart of the daemon TCP connections of this node
+  have to be opened again, because the node cannot tell them from those of others.
+- A client says in `Hello` that it applies rules. Others are refused in a closed network.
+- What the node does not understand in a rule allows nothing.
 
 ### Isolation of people
 

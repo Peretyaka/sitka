@@ -22,9 +22,9 @@ if [ ! -f $STATE/totp ]; then
 
   A=/organizations/$(api GET /me | jq -r '.organizations[0].id')
   H=/organizations/$(new /platform/organizations '{"name":"Home"}')
-  OFFICE=$(new "$A/networks" '{"name":"office","cidr":"10.7.0.0/24"}')
-  PROD=$(new "$A/networks" '{"name":"production","cidr":"10.20.0.0/24"}')
-  LAB=$(new "$H/networks" '{"name":"lab","cidr":"10.7.0.0/24"}') # the same addresses on purpose
+  OFFICE=$(new "$A/networks" '{"name":"office","cidr":"10.7.0.0/24","open":true}')
+  PROD=$(new "$A/networks" '{"name":"production","cidr":"10.20.0.0/24","open":true}')
+  LAB=$(new "$H/networks" '{"name":"lab","cidr":"10.7.0.0/24","open":true}') # the same addresses on purpose
   user() { new "$1/members" "{\"email\":\"$2\",\"password\":\"$PASS\"}"; }
   OLENA=$(user "$A" olena@acme.example)
   BOB=$(user "$A" bob@acme.example)

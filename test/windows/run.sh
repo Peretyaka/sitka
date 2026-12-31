@@ -48,7 +48,7 @@ api POST /login '{"email":"root@example.com","password":"correct-horse"}' >/dev/
 SECRET=$(api POST /mfa/setup | field .secret)
 api POST /mfa/verify "{\"code\":\"$(python test/e2e/totp.py "$SECRET" | tr -d '\r')\"}" >/dev/null
 ORG=$(api GET /me | field '.organizations[0].id')
-network() { api POST "/organizations/$ORG/networks" "{\"name\":\"$1\",\"cidr\":\"$2\"}" | field .id; }
+network() { api POST "/organizations/$ORG/networks" "{\"name\":\"$1\",\"cidr\":\"$2\",\"open\":true}" | field .id; }
 key() { api POST "/organizations/$ORG/keys" "{\"name\":\"$1-$RANDOM\",\"network_id\":\"$2\"}" | field .key; }
 OFFICE=$(network office 10.77.0.0/24) LAB=$(network lab 10.78.0.0/24)
 node_id() { api GET "/organizations/$ORG/nodes" | jq -er ".[] | select(.name == \"$1\") | .id" | tr -d '\r'; }

@@ -74,7 +74,7 @@ api POST /login "{\"email\":\"root@example.com\",\"password\":\"$PASS\"}" >/dev/
 SECRET=$(api POST /mfa/setup | jq -r .secret)
 api POST /mfa/verify "{\"code\":\"$(python3 ../e2e/totp.py "$SECRET")\"}" >/dev/null
 O="/organizations/$(api GET /me | jq -r '.organizations[0].id')"
-net() { api POST "$O/networks" "{\"name\":\"$1\",\"cidr\":\"$2\"}" | jq -r .id; }
+net() { api POST "$O/networks" "{\"name\":\"$1\",\"cidr\":\"$2\",\"open\":true}" | jq -r .id; }
 NET=$(net office 10.7.0.0/24) MGMT=$(net management 10.255.0.0/24)
 for user in bob carol alice; do
   id=$(api POST "$O/members" "{\"email\":\"$user@example.com\",\"password\":\"$PASS\"}" | jq -r .id)

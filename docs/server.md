@@ -49,7 +49,8 @@ of sign-in services and of two-factor codes. Without it you would have to enter 
 2. Create a key for this network in **Server keys**.
 3. In `.env` put the key into `ADMIN_VPN_KEY`, add `admin-vpn` to `COMPOSE_PROFILES` and run
    `docker compose up -d --build`.
-4. Connect to the network. The panel opens at the address of the node `sitka-admin` (see **Devices**), for
+4. In **Rules** let yourself reach the server `sitka-admin` on TCP 80. A new network is closed, also for this.
+5. Connect to the network. The panel opens at the address of the node `sitka-admin` (see **Devices**), for
    example `http://10.255.0.1`. For SSO to work there, add this address to `ADMIN_URL`.
 
 The port `localhost:8421` stays as an emergency entrance through SSH.
