@@ -38,7 +38,7 @@ func TestSites(t *testing.T) {
 	gone := func(context.Context, string) (net.Conn, error) { return nil, io.EOF }
 	real, local := netip.MustParsePrefix("198.19.128.0/22"), netip.MustParsePrefix("198.19.4.0/22")
 	s := &Server{}
-	s.Set([]Zone{{"office", "acme", map[string]netip.Addr{"git": netip.MustParseAddr("10.7.0.1")}}})
+	s.Set([]Zone{{"office", map[string]netip.Addr{"git": netip.MustParseAddr("10.7.0.1")}}})
 	s.SetSites([]Site{
 		{"example.com", device("198.19.129.7"), real, local},
 		{"crm.example.com", device("198.19.128.9"), real, real},

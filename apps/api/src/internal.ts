@@ -10,7 +10,7 @@ import { parsePorts } from './access.js';
 import { findMachine, hashToken, type Machine } from './auth.js';
 import { record } from './connections.js';
 import type { Db } from './db.js';
-import { networkLabel, organizationLabel } from './authority.js';
+import { networkLabel } from './authority.js';
 import { domainsCidr, networkNames, networkZones } from './dns.js';
 import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
 
@@ -165,9 +165,8 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
   },
 
   async getNetworkSnapshot({ networkId }) {
-    const network = UUID.test(networkId) && await db.selectFrom('networks').innerJoin('organizations', 'organizations.id', 'organization_id')
-      .select(['networks.id', 'networks.name', 'cidr', 'isolated', 'open', 'organizations.name as organization'])
-      .where('networks.id', '=', networkId).executeTakeFirst();
+    const network = UUID.test(networkId) && await db.selectFrom('networks').select(['id', 'name', 'cidr', 'isolated', 'open'])
+      .where('id', '=', networkId).executeTakeFirst();
     if (!network) throw new ConnectError('no such network', Code.NotFound);
     const nodes = await db.selectFrom('active_nodes').selectAll()
       .where('network_id', '=', networkId).orderBy('ip').execute();
@@ -177,7 +176,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
       snapshot: {
         closed: !network.open, rules: network.open ? [] : await accessRules(db, networkId),
         networkId: network.id, name: network.name, cidr: network.cidr, isolated: network.isolated,
-        dnsName: networkLabel(network.id, network.name), organizationDnsName: organizationLabel(network.organization),
+        dnsName: networkLabel(network.id, network.name),
         records: await networkNames(db, networkId), zones: await networkZones(db, networkId),
         nodes: nodes.map((n) => ({
           id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,

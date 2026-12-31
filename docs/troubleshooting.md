@@ -52,8 +52,10 @@ bundled Caddy does it. For Kubernetes see [the notes about controllers](kubernet
 ## Names do not work
 
 - On Linux names need systemd-resolved; `sitka status` says if it is missing.
-- Try the full name: `git.office.ORGANIZATION.sitka`. The short one does not work if two networks have the same name, or
-  if the network is called like a real top-level domain, such as `dev`.
+- Try the name with `.sitka`: `git.office.sitka`. The short one does not work if the network is called like a real top-level
+  domain, such as `dev`.
+- If two connected networks are called `office` and both have `git`, `git.office` leads nowhere. Disconnect one of them,
+  or use the address.
 - Browsers with their own encrypted DNS and "Private DNS" of Android with a chosen provider do not ask Sitka.
 
 ## A subnet or a site does not open

@@ -11,9 +11,9 @@ import (
 func TestResolver(t *testing.T) {
 	a := netip.MustParseAddr
 	zones := []Zone{
-		{"office", "acme", map[string]netip.Addr{"git": a("10.7.0.1"), "wiki": a("10.7.0.2")}},
-		{"office", "other", map[string]netip.Addr{"git": a("100.64.0.1"), "db": a("100.64.0.3")}},
-		{"dev", "acme", map[string]netip.Addr{"github": a("10.8.0.1")}},
+		{"office", map[string]netip.Addr{"git": a("10.7.0.1"), "wiki": a("10.7.0.2")}},
+		{"office", map[string]netip.Addr{"git": a("100.64.0.1"), "db": a("100.64.0.3")}},
+		{"dev", map[string]netip.Addr{"github": a("10.8.0.1")}},
 	}
 	var r Resolver
 	ask := func(name string, kind dnsmessage.Type) (dnsmessage.RCode, string) {
@@ -48,8 +48,9 @@ func TestResolver(t *testing.T) {
 		{"db.office.", dnsmessage.TypeA, ok, "100.64.0.3"},
 		{"wiki.office.", dnsmessage.TypeAAAA, ok, ""},
 		{"git.office.", dnsmessage.TypeA, fail, ""}, // two different devices
-		{"git.office.acme.sitka.", dnsmessage.TypeA, ok, "10.7.0.1"},
-		{"git.office.other.sitka.", dnsmessage.TypeA, ok, "100.64.0.1"},
+		{"git.office.sitka.", dnsmessage.TypeA, fail, ""},
+		{"wiki.office.sitka.", dnsmessage.TypeA, ok, "10.7.0.2"},
+		{"wiki.office.acme.sitka.", dnsmessage.TypeA, none, ""}, // the organization is not a part of names
 		{"none.office.", dnsmessage.TypeA, none, ""},
 		{"github.dev.", dnsmessage.TypeA, refused, ""}, // a real site
 		{"github.dev.sitka.", dnsmessage.TypeA, ok, "10.8.0.1"},
