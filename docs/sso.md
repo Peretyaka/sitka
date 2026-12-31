@@ -36,6 +36,14 @@ otherwise somebody could enter the address of a colleague and get their account.
 
 Later sign-ins use the permanent identifier in the service, so a changed email does not matter.
 
+## How long devices stay signed in
+
+After a sign-in through a service a device stays signed in for 90 days. **Sign in again after** makes it shorter, from
+1 day. Sitka asks the service only during a sign-in, so this is also how long a person who was blocked there can stay
+connected. To disconnect them at once, use **Sign out** or **Disable** in **Users**.
+
+A new value applies from the next sign-in of each device. Sign-ins with a password of Sitka always last 90 days.
+
 ## The admin panel through SSO
 
 Set `ADMIN_URL` to all addresses where you open the panel, for example

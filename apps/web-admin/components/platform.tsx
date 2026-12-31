@@ -86,6 +86,18 @@ const PRESETS: Record<string, { label: string; kind: 'oidc' | 'github'; issuer: 
   oidc: { label: 'Other (OpenID Connect)', kind: 'oidc', issuer: '' },
 };
 
+function SessionDays({ provider, busy, save }: { provider: IdentityProvider; busy: boolean; save: (days: number) => Promise<unknown> }) {
+  const [days, setDays] = useState(String(provider.session_days));
+  return (
+    <form className="row" onSubmit={(e) => { e.preventDefault(); void save(Number(days)); }}>
+      <label className="check">
+        <input type="number" min={1} max={90} required value={days} disabled={busy} aria-label={`Days until devices sign in to ${provider.name} again`} onChange={(e) => setDays(e.target.value)} /> days
+      </label>
+      {days !== String(provider.session_days) && <button disabled={busy}>Save</button>}
+    </form>
+  );
+}
+
 export function Providers() {
   const { data, change, busy, error } = useData<{ providers: IdentityProvider[]; settings: { callbacks: string[] } }>({
     providers: '/platform/providers', settings: '/platform/settings',
@@ -98,7 +110,7 @@ export function Providers() {
       <ul>{data?.settings.callbacks.map((url) => <li key={url}><code>{url}</code></li>)}</ul>
       <p className="muted">These services confirm who people are, so add only ones you trust. People still have to be added as members first.</p>
       <Alert>{error}</Alert>
-      <Form className="card row" onSubmit={({ trust_email, ...values }) => change('POST', '/platform/providers', { ...values, kind, trust_email: trust_email === 'on' })}>
+      <Form className="card row" onSubmit={({ trust_email, session_days, ...values }) => change('POST', '/platform/providers', { ...values, kind, trust_email: trust_email === 'on', session_days: Number(session_days) })}>
         <label>Service
           <select value={preset} onChange={(e) => setPreset(e.target.value)}>
             {Object.entries(PRESETS).map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
@@ -108,6 +120,7 @@ export function Providers() {
         <label>Address (issuer)<input key={preset} name="issuer" type="url" defaultValue={issuer} required /></label>
         <label>Client ID<input name="client_id" autoComplete="off" required /></label>
         <label>Client secret<input name="client_secret" type="password" autoComplete="off" required /></label>
+        <label>Devices sign in again after, days<input name="session_days" type="number" min={1} max={90} defaultValue={90} required /></label>
         {kind === 'oidc' && (
           <label className="check">
             <input name="trust_email" type="checkbox" /> Trust unverified addresses
@@ -117,7 +130,7 @@ export function Providers() {
         {hint && <p className="muted" style={{ flexBasis: '100%', margin: 0 }}>{hint}</p>}
       </Form>
       {data && (
-        <Table head={['Name', 'Address', 'Client ID', 'Unverified addresses', '']} empty="No services. People sign in with passwords.">
+        <Table head={['Name', 'Address', 'Client ID', 'Unverified addresses', 'Sign in again after', '']} empty="No services. People sign in with passwords.">
           {data.providers.map((p) => (
             <tr key={p.id}>
               <td>{p.name}{!p.enabled && <span className="muted"> (off)</span>}</td><td>{p.issuer}</td><td><code>{p.client_id}</code></td>
@@ -128,6 +141,7 @@ export function Providers() {
                   </label>
                 ) : 'refused'}
               </td>
+              <td><SessionDays provider={p} busy={busy} save={(session_days) => change('PATCH', `/platform/providers/${p.id}`, { session_days })} /></td>
               <td className="actions">
                 <button disabled={busy} onClick={() => change('PATCH', `/platform/providers/${p.id}`, { enabled: !p.enabled })}>{p.enabled ? 'Turn off' : 'Turn on'}</button>
                 <DangerButton disabled={busy} confirm={`Delete ${p.name}? People without a password will not be able to sign in.`} onClick={() => change('DELETE', `/platform/providers/${p.id}`)}>Delete</DangerButton>

@@ -13,5 +13,5 @@ export interface PlatformUser {
   id: string; email: string; name: string; is_platform_admin: boolean; disabled_at: string | null; has_password: boolean; has_mfa: boolean;
 }
 export interface IdentityProvider {
-  id: string; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; trust_email: boolean; enabled: boolean;
+  id: string; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; trust_email: boolean; enabled: boolean; session_days: number;
 }

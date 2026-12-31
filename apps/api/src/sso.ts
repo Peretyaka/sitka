@@ -171,7 +171,7 @@ export async function finishSso(
       expectedState: state, pkceCodeVerifier: saved.verifier, ...(github ? {} : { expectedNonce: saved.nonce, idTokenExpected: true }),
     });
     const profile = github ? await githubProfile(provider.issuer, tokens.access_token) : await oidcProfile(provider, config, tokens);
-    return { user: await resolveUser(db, provider, profile), userCode: saved.user_code };
+    return { user: await resolveUser(db, provider, profile), userCode: saved.user_code, providerId: provider.id };
   } catch (error) {
     if (error instanceof SsoError) throw error;
     log.error(`${provider.name}: ${(error as Error).message} ${String((error as Error).cause ?? '')}`);
