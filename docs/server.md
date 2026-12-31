@@ -55,6 +55,71 @@ of sign-in services and of two-factor codes. Without it you would have to enter 
 
 The port `localhost:8421` stays as an emergency entrance through SSH.
 
+### With HTTPS
+
+The VPN encrypts traffic between devices, so plain HTTP is safe on a computer with the Sitka app. If you connect through
+a router with plain WireGuard, the part between your computer and the router stays unencrypted, and browsers show "Not secure"
+in any case. For HTTPS you need a domain of your own. The panel does not have to be open to the internet: the
+certificate authority checks a DNS record instead. This example is for a domain at Cloudflare; Caddy has
+[modules for other DNS services](https://caddyserver.com/docs/modules/) too.
+
+1. In the DNS of the domain add `panel.example.com` with the address of the node `sitka-admin`, for example `10.255.0.1`. At
+   Cloudflare choose **DNS only**.
+2. Create a Cloudflare token with the permission **Zone / DNS / Edit** for this one zone, and add it to `.env` as
+   `CLOUDFLARE_API_TOKEN=...`
+3. Next to `compose.yaml` create `panel.Dockerfile`:
+
+   ```dockerfile
+   FROM caddy:2-builder AS build
+   RUN xcaddy build --with github.com/caddy-dns/cloudflare
+   FROM caddy:2-alpine
+   COPY --from=build /usr/bin/caddy /usr/bin/caddy
+   ```
+
+   `panel.Caddyfile`, with your name and address:
+
+   ```caddyfile
+   {
+   	auto_https disable_redirects
+   }
+
+   panel.example.com {
+   	bind 10.255.0.1
+   	tls {
+   		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+   		resolvers 1.1.1.1
+   	}
+   	reverse_proxy api-admin:3000
+   }
+   ```
+
+   and `compose.override.yaml`, which Compose reads by itself:
+
+   ```yaml
+   services:
+     panel-https:
+       build: {context: ., dockerfile: panel.Dockerfile}
+       restart: unless-stopped
+       network_mode: service:admin-vpn
+       depends_on: [admin-vpn]
+       environment:
+         CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
+       volumes:
+         - ./panel.Caddyfile:/etc/caddy/Caddyfile:ro
+         - panel-https:/data
+   volumes:
+     panel-https:
+   ```
+
+4. Put the address first in `ADMIN_URL`: `https://panel.example.com,http://localhost:8421`. The cookie of the session is then
+   sent only over HTTPS. For SSO allow the new redirect address at the service.
+5. Run `docker compose up -d --build`. In **Rules** let yourself reach `sitka-admin` on TCP 443, and delete the rule for port 80.
+
+With a certificate from files instead, write `tls /certs/panel.pem /certs/panel.key` in place of the block `tls` and mount the
+files. If the name does not open, but the address does, your router may drop private addresses from DNS answers
+("DNS rebinding protection"): allow this domain there. Names of certificates are public, so
+`panel.example.com` can be seen in the lists of issued certificates; the panel itself cannot be reached from outside.
+
 ## A subnet behind a device
 
 To open a network such as an office with `192.168.10.0/24`:
