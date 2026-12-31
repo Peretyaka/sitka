@@ -35,7 +35,7 @@ test('an authority vouches only for names in .sitka', async () => {
   assert.notEqual(newAuthority('acme').name, newAuthority('acme').name);
   const { publicKey, privateKey } = pair();
   const cert = (names: string[]) => siteCertificate(ca, publicKey, names).pem;
-  assert.equal(await visit('git.office.sitka', cert(['git.office.acme.sitka', 'git.office.sitka']), privateKey, ca.certificate), '');
+  assert.equal(await visit('git.office.sitka', cert(['git.office.sitka']), privateKey, ca.certificate), '');
   assert.equal(await visit('example.com', cert(['example.com']), privateKey, ca.certificate), 'permitted subtree violation');
   assert.equal(await visit('git.office.sitka', cert(['git.office.sitka', 'notsitka']), privateKey, ca.certificate), 'permitted subtree violation');
   assert.notEqual(await visit('git.office.sitka', cert(['git.office.sitka']), privateKey, newAuthority('other').certificate), '');
@@ -80,7 +80,7 @@ test('nodes get certificates for their own names', async () => {
   const { private_key } = await owner.selectFrom('certificate_authorities').select('private_key').executeTakeFirstOrThrow();
   createPrivateKey({ key: unseal(private_key, authorityPlace(orgId)), format: 'der', type: 'pkcs8' }); // sealed
 
-  const full = (names: string[]) => names.flatMap((n) => [`${n}.office.acme.sitka`, `${n}.office.sitka`]);
+  const full = (names: string[]) => names.map((n) => `${n}.office.sitka`);
   const issued = await ask(git);
   assert.deepEqual(issued.names, full(['git', 'code', 'nas']));
   assert.equal(await visit('nas.office.sitka', issued.certificate, privateKey, authority.certificate), '');

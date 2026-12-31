@@ -49,20 +49,18 @@ export class AuthorityController {
 
 /** Names that lead to a node or to a subnet behind it: it carries their traffic anyway. */
 async function siteNames(db: Db, node: { id: string; ip: string; network_id: string }) {
-  const network = await db.selectFrom('networks').innerJoin('organizations', 'organizations.id', 'organization_id')
-    .select(['networks.name', 'organizations.name as organization']).where('networks.id', '=', node.network_id).executeTakeFirstOrThrow();
-  const [zone, organization] = [networkLabel(node.network_id, network.name), organizationLabel(network.organization)];
+  const { name: network } = await db.selectFrom('networks').select('name').where('id', '=', node.network_id).executeTakeFirstOrThrow();
+  const zone = networkLabel(node.network_id, network);
   const routes = await db.selectFrom('network_routes').select('cidr').where('node_id', '=', node.id).execute();
   const own = [`${node.ip}/32`, ...routes.map((r) => r.cidr)];
   const names = (await networkNames(db, node.network_id)).filter((r) => own.some((cidr) => overlaps(cidr, `${r.ip}/32`)));
   // The one of the node itself first.
   return names.sort((a, b) => Number(b.nodeId === node.id) - Number(a.nodeId === node.id))
-    .flatMap(({ name }) => [`${name}.${zone}.${organization}.sitka`, `${name}.${zone}.sitka`]);
+    .map(({ name }) => `${name}.${zone}.sitka`);
 }
 
-/** How names in DNS call a network and an organization. */
+/** How names in DNS call a network. */
 export const networkLabel = (id: string, name: string) => toLabel(name) || `net-${id.slice(0, 8)}`;
-export const organizationLabel = (name: string) => toLabel(name) || 'org';
 
 /** Makes a certificate for the sites of a node. The names come from us, never from the node. */
 export async function issue(db: Db, node: { id: string; ip: string; network_id: string; organization_id: string }, key: KeyObject) {

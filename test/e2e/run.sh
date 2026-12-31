@@ -91,8 +91,8 @@ resolve() { on "$1" nslookup -type=a "$2" 198.19.127.53 2>&1 | awk '/^Name:/ {f 
 named() { [ "$(resolve "$1" "$2")" = "$3" ]; }
 refused() { grep -q "$2" <<<"$(on alice nslookup -type=a "$1" 198.19.127.53 2>&1)"; }
 api GET "/organizations/$ORG1/nodes" | jq -e 'any(.name == "bob" and .dns_name == "bob-bob")' >/dev/null || die "names in the panel"
-retry named alice git.office.second.sitka 198.19.0.1
-retry named alice git.office.first.sitka 10.7.0.1
+retry named alice carol-carol.office.sitka 198.19.0.1
+retry named alice bob-bob.office.sitka 10.7.0.1
 while read -r node name want; do
   named "$node" "$name" "$want" || die "$name on $node is $(resolve "$node" "$name"), not $want"
 done <<END
@@ -104,7 +104,7 @@ alice printer.office.sitka 172.31.252.50
 bob printer.office 172.31.252.50
 carol git.office 10.7.0.1
 END
-refused git.office SERVFAIL || die "a name with two meanings was answered"
+refused git.office SERVFAIL && refused git.office.sitka SERVFAIL || die "a name with two meanings was answered"
 refused none.office NXDOMAIN || die "an unknown name"
 refused example.com REFUSED || die "a name of the internet was answered"
 sitka alice status | has 'names end with .office, but' || die "status does not tell that names are not in use"
@@ -278,17 +278,16 @@ if on router-a wget -T 3 -qO- "http://$GATE/healthz" 2>/dev/null; then die "the 
 
 step "HTTPS for names in .sitka"
 sitka laptop up office >/dev/null; sitka laptop up management >/dev/null
-https() { on laptop curl -sS -m 5 "https://sitka-admin.management$1.sitka/" 2>&1 || true; }
+https() { on laptop curl -sS -m 5 "https://sitka-admin.management.sitka/" 2>&1 || true; }
 if sitka laptop trust management 2>/dev/null; then die "there is nothing to trust yet"; fi
 api POST "/organizations/$ORG1/authority" >/dev/null
-served() { https "" | has 'SSL certificate problem: unable to get local issuer'; } # the node has got its certificate
+served() { https | has 'SSL certificate problem: unable to get local issuer'; } # the node has got its certificate
 retry served
 sitka laptop trust management
-https "" | has 'Sitka admin' || die "the panel over HTTPS: $(https "")"
-https .first | has 'Sitka admin' || die "the full name over HTTPS: $(https .first)"
+https | has 'Sitka admin' || die "the panel over HTTPS: $(https)"
 sitka laptop trust | has first || die "the list of trusted organizations"
 on laptop mkdir -p /certs
-sitka laptop certificate office /certs | has '^saved: .*office.first.sitka' || die "a certificate for a web server"
+sitka laptop certificate office /certs | has '^saved: .*office.sitka' || die "a certificate for a web server"
 sitka laptop certificate office /certs | has '^unchanged: ' || die "the certificate changes every time"
 sitka laptop untrust office
 served || die "the certificate is still trusted"

@@ -249,7 +249,7 @@ export function Names({ org }: SectionProps) {
   return (
     <>
       <p className="muted">
-        In a network called “office” the name <code>git</code> works as <code>git.office</code>. If a person’s other networks have the same name, or the network is called like a real domain, such as “dev”, the full name works: <code>git.dev.acme.sitka</code>, where “acme” is the organization. Devices have names already, see Devices; add others here, such as hosts behind a route.
+        In a network called “office” the name <code>git</code> works as <code>git.office</code>. The form <code>git.office.sitka</code> works too, and is the only one for a network called like a real domain, such as “dev”. Devices have names already, see Devices; add others here, such as hosts behind a route.
       </p>
       <Alert>{error}</Alert>
       <Form className="card row" onSubmit={({ place, ...values }) => {

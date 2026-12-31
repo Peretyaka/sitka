@@ -19,9 +19,8 @@ const (
 
 // Zone holds the names of one connected network.
 type Zone struct {
-	Network      string // DNS label
-	Organization string // DNS label
-	Names        map[string]netip.Addr
+	Network string // DNS label
+	Names   map[string]netip.Addr
 }
 
 // reserved are labels that local networks and systems already use.
@@ -46,8 +45,7 @@ func (z Zone) Domain() string {
 }
 
 func (z Zone) has(domain string) bool {
-	return domain == z.Network && short(z.Network) || domain == z.Network+"."+root ||
-		domain == z.Network+"."+z.Organization+"."+root
+	return domain == z.Network && short(z.Network) || domain == z.Network+"."+root
 }
 
 // Domains lists the top-level domains that zones answer for.

@@ -103,8 +103,8 @@ on carol ping -c1 -W5 10.7.0.2 >/dev/null || die "carol cannot reach the phone"
 sitka bob status | grep alice; sitka carol status | grep alice
 
 step "names, and the internet next to them"
-retry ping_from_phone bob-bob.office.first.sitka
-retry ping_from_phone carol-carol.office.second.sitka
+retry ping_from_phone bob-bob.office.sitka
+retry ping_from_phone carol-carol.office.sitka
 for name in github.com example.com wikipedia.org; do
   got=$(adb shell ping -c1 -W1 $name 2>&1 || true) # GitHub lets no ping through, the name is enough
   has "^PING $name (" <<<"$got" || die "names of the internet do not work: $got"

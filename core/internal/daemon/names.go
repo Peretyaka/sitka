@@ -20,7 +20,7 @@ func zone(s *pb.NetworkSnapshot, network mux.Route, routes []RouteStatus, shared
 	if s.DnsName == "" {
 		return nil
 	}
-	return &dns.Zone{Network: s.DnsName, Organization: s.OrganizationDnsName, Names: names(s.Records, network, routes, shared)}
+	return &dns.Zone{Network: s.DnsName, Names: names(s.Records, network, routes, shared)}
 }
 
 func names(records []*pb.DnsRecord, network mux.Route, routes []RouteStatus, shared []netip.Prefix) map[string]netip.Addr {

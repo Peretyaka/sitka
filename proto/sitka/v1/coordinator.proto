@@ -62,9 +62,9 @@ message NetworkSnapshot {
   repeated Node nodes = 4;
   // People see only servers and routers. Applied by the coordinator.
   bool isolated = 5;
-  // Labels for names: git.<network>, git.<network>.<organization>.sitka.
+  // Labels for names: git.<network>, git.<network>.sitka.
   string dns_name = 6;
-  string organization_dns_name = 7;
+  reserved 7; // the label of the organization, once a part of names
   repeated DnsRecord records = 8;
   // Only what rules allow may pass. The coordinator leaves out nodes that have nothing to
   // do with the receiver, and the receiver checks every packet that comes to it.

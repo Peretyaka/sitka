@@ -66,7 +66,7 @@ func TestWindowsInterface(t *testing.T) {
 	}
 
 	// A program looks up a name of a network in the usual way.
-	d.dns.Set([]dns.Zone{{Network: "office", Organization: "acme", Names: map[string]netip.Addr{"git": netip.MustParseAddr("10.77.0.1")}}})
+	d.dns.Set([]dns.Zone{{Network: "office", Names: map[string]netip.Addr{"git": netip.MustParseAddr("10.77.0.1")}}})
 	if err := d.iface.addRoute(netip.Addr{}, netip.PrefixFrom(dns.Address, 32)); err != nil {
 		t.Fatal(err)
 	}

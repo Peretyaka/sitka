@@ -232,10 +232,9 @@ type NetworkSnapshot struct {
 	Nodes     []*Node                `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	// People see only servers and routers. Applied by the coordinator.
 	Isolated bool `protobuf:"varint,5,opt,name=isolated,proto3" json:"isolated,omitempty"`
-	// Labels for names: git.<network>, git.<network>.<organization>.sitka.
-	DnsName             string       `protobuf:"bytes,6,opt,name=dns_name,json=dnsName,proto3" json:"dns_name,omitempty"`
-	OrganizationDnsName string       `protobuf:"bytes,7,opt,name=organization_dns_name,json=organizationDnsName,proto3" json:"organization_dns_name,omitempty"`
-	Records             []*DnsRecord `protobuf:"bytes,8,rep,name=records,proto3" json:"records,omitempty"`
+	// Labels for names: git.<network>, git.<network>.sitka.
+	DnsName string       `protobuf:"bytes,6,opt,name=dns_name,json=dnsName,proto3" json:"dns_name,omitempty"`
+	Records []*DnsRecord `protobuf:"bytes,8,rep,name=records,proto3" json:"records,omitempty"`
 	// Only what rules allow may pass. The coordinator leaves out nodes that have nothing to
 	// do with the receiver, and the receiver checks every packet that comes to it.
 	Closed bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
@@ -314,13 +313,6 @@ func (x *NetworkSnapshot) GetIsolated() bool {
 func (x *NetworkSnapshot) GetDnsName() string {
 	if x != nil {
 		return x.DnsName
-	}
-	return ""
-}
-
-func (x *NetworkSnapshot) GetOrganizationDnsName() string {
-	if x != nil {
-		return x.OrganizationDnsName
 	}
 	return ""
 }
@@ -1314,7 +1306,7 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\tDnsRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x17\n" +
-	"\anode_id\x18\x03 \x01(\tR\x06nodeId\"\xfc\x02\n" +
+	"\anode_id\x18\x03 \x01(\tR\x06nodeId\"\xce\x02\n" +
 	"\x0fNetworkSnapshot\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x12\n" +
@@ -1322,13 +1314,12 @@ const file_sitka_v1_coordinator_proto_rawDesc = "" +
 	"\x04cidr\x18\x03 \x01(\tR\x04cidr\x12$\n" +
 	"\x05nodes\x18\x04 \x03(\v2\x0e.sitka.v1.NodeR\x05nodes\x12\x1a\n" +
 	"\bisolated\x18\x05 \x01(\bR\bisolated\x12\x19\n" +
-	"\bdns_name\x18\x06 \x01(\tR\adnsName\x122\n" +
-	"\x15organization_dns_name\x18\a \x01(\tR\x13organizationDnsName\x12-\n" +
+	"\bdns_name\x18\x06 \x01(\tR\adnsName\x12-\n" +
 	"\arecords\x18\b \x03(\v2\x13.sitka.v1.DnsRecordR\arecords\x12\x16\n" +
 	"\x06closed\x18\t \x01(\bR\x06closed\x12$\n" +
 	"\x05rules\x18\n" +
 	" \x03(\v2\x0e.sitka.v1.RuleR\x05rules\x12$\n" +
-	"\x05zones\x18\v \x03(\v2\x0e.sitka.v1.ZoneR\x05zones\"M\n" +
+	"\x05zones\x18\v \x03(\v2\x0e.sitka.v1.ZoneR\x05zonesJ\x04\b\a\x10\b\"M\n" +
 	"\x04Zone\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12-\n" +
 	"\arecords\x18\x02 \x03(\v2\x13.sitka.v1.DnsRecordR\arecords\"\x95\x02\n" +

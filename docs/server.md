@@ -185,7 +185,7 @@ its own. It can vouch only for names that end with `.sitka`: browsers refuse its
 3. On each device turn on **Trust sites** in the app, in the details of a network, or run `sitka trust NETWORK`. The steps for
    phones and other devices are at `https://vpn.example.com/account/`.
 
-The certificate of a server has all names that lead to it, short ones and full ones, and names of addresses in the subnets
+The certificate of a server has the names in `.sitka` that lead to it, and names of addresses in the subnets
 that go through it in **Routes**. Names without `.sitka`, such as `git.office`, open only over HTTP.
 
 Things to know:
@@ -226,4 +226,5 @@ machine that you reach over the internet at its public address: that access woul
 
 Devices have names at once, shown in **Devices**: the server `git` in the network `office` is `git.office`,
 the laptop of the user bob is `laptop-bob.office`. Other names, for example for devices behind a
-route, are added in **DNS**. If a short name does not work, try the full one: `git.office.ORGANIZATION.sitka`.
+route, are added in **DNS**. The form
+`git.office.sitka` works too.

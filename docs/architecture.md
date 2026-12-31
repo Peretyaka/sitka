@@ -224,11 +224,11 @@ router does not update itself: new routes have to be added to `AllowedIPs`.
 
 Servers, routers and records added by an administrator have names such as `git.office`. Devices of people are
 called `laptop-bob.office`, so that nobody can take the name of a server for their own device. The forms are
-`git.office`, `git.office.sitka` and the full `git.office.acme.sitka`. Names are transliterated: «Офіс 2» becomes
+`git.office` and `git.office.sitka`. Names are transliterated: «Офіс 2» becomes
 `ofis-2`.
 
 - If a name means different devices in different networks, there is no answer: one network cannot take over the names
-  of another. The full form still works.
+  of another. The person disconnects one of them or uses addresses.
 - A network named like a real top-level domain (`dev`, `prod`) has no short form, or an administrator could
   replace the sites of others. The exception is `office`: that domain belongs to Microsoft and has no sites.
 - The name server runs inside the client, at `198.19.127.53` behind the interface `sitka0`, and opens no
