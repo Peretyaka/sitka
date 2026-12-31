@@ -46,6 +46,7 @@ services:
       SECRETS_KEY: *secrets-key
       WEB_ROOT: web/auth
       PROXIES: 1
+      CONNECTION_LOG_STDOUT: &log-stdout ${CONNECTION_LOG_STDOUT:-true}
 
   # The internal API for the coordinator. Not published.
   api-internal:
@@ -54,6 +55,7 @@ services:
     environment:
       DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://sitka_public:${PUBLIC_DB_PASSWORD:-}@db/sitka}
       INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+      CONNECTION_LOG_STDOUT: *log-stdout
 
   coordinator:
     image: ${SITKA_COORDINATOR_IMAGE:-sitka-coordinator:dev}
@@ -64,6 +66,7 @@ services:
     environment:
       INTERNAL_SECRET: ${INTERNAL_SECRET:-}
       RELAY_HOST: ${RELAY_HOST:-}
+      PROXIES: 1
     ports:
       - "${RELAY_BIND:-127.0.0.1:3478}:3478/udp"
       - "${RELAY_BIND:-127.0.0.1:3478}:3478/tcp"
@@ -90,6 +93,7 @@ services:
       PUBLIC_URL: *public-url
       SECRETS_KEY: *secrets-key
       WEB_ROOT: web/admin
+      CONNECTION_LOG_DAYS: ${CONNECTION_LOG_DAYS:-90}
     ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
 
   # The admin panel in a management network: http://<address of the sitka-admin node>. See README.

@@ -7,8 +7,9 @@ import { z } from 'zod';
 import { AccountController, AccountLoginController } from './account.js';
 import { allocateIp, lockNetwork } from './allocate.js';
 import {
-  checkCredentials, ClientGuard, credentials, CurrentUser, isMachine, openSession, SessionHash, type Principal,
+  ClientGuard, credentials, CurrentUser, isMachine, openSession, SessionHash, type Principal,
 } from './auth.js';
+import { checkPassword, signedIn } from './connections.js';
 import { DB, type Database, type Db } from './db.js';
 import { DeviceController } from './device.js';
 import { Validate } from './http.js';
@@ -24,8 +25,10 @@ export class LoginController {
 
   @Post('login') @HttpCode(200)
   async login(@Req() req: Request, @Body(new Validate(loginInput)) input: z.infer<typeof loginInput>) {
-    const user = await checkCredentials(this.db, 'public', req, input);
-    return { token: await openSession(this.db, user, input.name), user };
+    const user = await checkPassword(this.db, req, input, input.name);
+    const token = await openSession(this.db, user, input.name);
+    await signedIn(this.db, req, user, input.name);
+    return { token, user };
   }
 }
 

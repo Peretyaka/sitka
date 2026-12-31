@@ -7,7 +7,9 @@ import { z } from 'zod';
 import {
   AccountGuard, checkCredentials, credentials, CurrentUser, hashPassword, newPassword, openWebSession, SessionHash, type User,
 } from './auth.js';
+import { checkPassword, signedIn } from './connections.js';
 import { DB, type Db } from './db.js';
+import { ACCOUNT_PAGE } from './device.js';
 import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
 import { beginSso, listProviders } from './sso.js';
@@ -22,7 +24,9 @@ export class AccountLoginController {
 
   @Post('login') @HttpCode(200)
   async login(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new Validate(credentials)) input: z.infer<typeof credentials>) {
-    await openWebSession(this.db, await checkCredentials(this.db, 'public', req, input), res, this.baseUrls.secure(req));
+    const user = await checkPassword(this.db, req, input, ACCOUNT_PAGE);
+    await openWebSession(this.db, user, res, this.baseUrls.secure(req));
+    await signedIn(this.db, req, user, ACCOUNT_PAGE);
     return {};
   }
 

@@ -21,7 +21,8 @@ deletes the session and keys of that account; removing the Android app deletes e
 - your email and, if you type one, your password when you sign in;
 - the name of the device and its public keys;
 - network addresses of the device, needed to connect devices directly;
-- when the device is online.
+- when the device is online;
+- a log of sign-ins and connections with their time and network address, for 90 days unless the server is set up otherwise.
 
 Whoever runs the server is responsible for this data and decides how long to keep it. Ask them to see or
 delete it. You can remove your devices yourself on the page `/account/` of the server.

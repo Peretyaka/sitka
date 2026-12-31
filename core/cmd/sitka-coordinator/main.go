@@ -51,6 +51,9 @@ func run() error {
 	defer relay.Close()
 
 	hub := coordinator.NewHub(coordinator.AccessClient(env("API_URL", "http://api-internal:3000"), secret), relay.Credentials)
+	if hub.Proxies, err = strconv.Atoi(env("PROXIES", "0")); err != nil {
+		return fmt.Errorf("PROXIES: %w", err)
+	}
 	go hub.Watch(ctx)
 
 	mux := http.NewServeMux()

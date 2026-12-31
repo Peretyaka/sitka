@@ -22,7 +22,8 @@ const cookieName = (contour: Contour) => `sitka_sso_${contour}`;
 /** Reasons shown to the user; the web apps hold the texts. */
 export type SsoFailure = 'expired' | 'provider' | 'email' | 'no_account' | 'other_identity' | 'not_admin';
 export class SsoError extends Error {
-  constructor(readonly reason: SsoFailure) { super(reason); }
+  /** `email` is the address that the provider named, if it came to that. */
+  constructor(readonly reason: SsoFailure, readonly email = '') { super(reason); }
 }
 
 /** HTTPS, or HTTP on this machine for development. */
@@ -186,13 +187,13 @@ async function resolveUser(db: Db, provider: Provider, profile: Profile): Promis
   if (!known && !profile.email) throw new SsoError('email');
   const user = await findUser(db, known ? { id: known.user_id } : { email: profile.email!.trim().toLowerCase() })
     ?? (known ? undefined : await createUser(db, provider, profile));
-  if (!user) throw new SsoError('no_account');
+  if (!user) throw new SsoError('no_account', profile.email);
   if (!known) {
     const added = await db.insertInto('user_identities')
       .values({ provider_id: provider.id, subject: profile.subject, user_id: user.id })
       .onConflict((c) => c.doNothing()).returning('user_id').executeTakeFirst();
     // The account belongs to another identity of this provider, e.g. a reissued address.
-    if (!added) throw new SsoError('other_identity');
+    if (!added) throw new SsoError('other_identity', profile.email);
   }
   if (profile.groups) await applyRules(db, provider.id, user.id, profile.groups);
   return user;

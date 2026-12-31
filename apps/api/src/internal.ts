@@ -6,7 +6,8 @@ import { expressConnectMiddleware } from '@connectrpc/connect-express';
 import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import pg from 'pg';
-import { findMachine, hashToken } from './auth.js';
+import { findMachine, hashToken, type Machine } from './auth.js';
+import { record } from './connections.js';
 import type { Db } from './db.js';
 import { domainsCidr, networkNames, toLabel } from './dns.js';
 import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
@@ -97,13 +98,40 @@ async function* watch(feed: ChangeFeed, signal: AbortSignal): AsyncGenerator<Wat
   }
 }
 
+const DENIED_MS = 3600_000;
+const denied = new Map<string, number>();
+
+/** Clients that are refused try again, so a refusal is recorded once an hour. */
+async function recordConnection(
+  db: Db, nodeId: string, session: { user_id: string; email: string } | undefined, machine: Machine | undefined, address: string, ok: boolean,
+) {
+  // A refused client may name any node; only its own ones tell something.
+  const node = UUID.test(nodeId) ? await db.selectFrom('nodes').innerJoin('networks', 'networks.id', 'nodes.network_id')
+    .select(['nodes.name', 'nodes.organization_id', 'networks.name as network']).where('nodes.id', '=', nodeId)
+    .where((eb) => (session ? eb('nodes.user_id', '=', session.user_id) : eb('nodes.enrollment_key_id', '=', machine!.key_id)))
+    .executeTakeFirst() : undefined;
+  if (!node) return;
+  if (ok) {
+    denied.delete(nodeId);
+  } else {
+    const now = Date.now();
+    for (const [id, at] of denied) if (at < now - DENIED_MS) denied.delete(id);
+    if (denied.has(nodeId)) return;
+    denied.set(nodeId, now);
+  }
+  await record(db, {
+    event: 'connect', ok, reason: ok ? null : 'no access to this network', user_id: session?.user_id, who: session?.email ?? machine!.email,
+    device: node.name, organization_id: node.organization_id, network: node.network, address,
+  });
+}
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.service(AccessService, {
-  async authenticate({ token, nodeId }) {
+  async authenticate({ token, nodeId, address }) {
     const hash = hashToken(token);
     const session = await db.selectFrom('sessions').innerJoin('users', 'users.id', 'sessions.user_id')
-      .select(['sessions.user_id', 'sessions.expires_at']).where('sessions.kind', '=', 'device')
+      .select(['sessions.user_id', 'sessions.expires_at', 'users.email']).where('sessions.kind', '=', 'device')
       .where('token_hash', '=', hash).where('expires_at', '>', new Date()).where('users.disabled_at', 'is', null)
       .executeTakeFirst();
     const machine = session ? undefined : await findMachine(db, hash);
@@ -113,6 +141,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
       .where('nodes.id', '=', nodeId)
       .where((eb) => (session ? eb('nodes.user_id', '=', session.user_id) : eb('nodes.enrollment_key_id', '=', machine!.key_id)))
       .executeTakeFirst();
+    if (address) await recordConnection(db, nodeId, session, machine, address, !!node);
     if (!node) throw new ConnectError('no access to this network', Code.PermissionDenied);
     // Machines have no session to expire; deleting their key removes the node.
     const expires = session?.expires_at ?? new Date(Date.now() + MACHINE_TTL_MS);

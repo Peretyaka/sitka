@@ -28,6 +28,13 @@ The settings are in `deploy/compose/.env`. After a change run `docker compose up
 | `ADMIN_PORT` | `8421` | The port of the admin panel, only on 127.0.0.1 |
 | `ADMIN_URL` | `http://localhost:8421` | Addresses where the panel is opened, separated by commas. Needed for SSO |
 
+### The log of connections
+
+| Variable | Default | What for |
+|---|---|---|
+| `CONNECTION_LOG_DAYS` | `90` | How many days the panel keeps sign-ins and connections with their addresses. `0` keeps nothing |
+| `CONNECTION_LOG_STDOUT` | `true` | Also print them as JSON lines, see [Connections](admin.md#connections) |
+
 ### Parts that can be turned on
 
 `COMPOSE_PROFILES` lists them, separated by commas.

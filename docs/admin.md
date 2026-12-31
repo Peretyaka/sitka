@@ -29,6 +29,7 @@ an organization.
 | **Routes** | Open subnets, sites and the internet through devices |
 | **Routers** | Make a server a gateway, add devices with plain WireGuard |
 | **DNS** | Add names for addresses of a network and of its routes |
+| **Connections** | Who signed in and connected to networks, from which device and address |
 | **Log** | Who changed what in the organization |
 
 ## Sections of the platform
@@ -39,7 +40,22 @@ an organization.
 | **Users** | Set a password, reset two-factor codes, sign a person out everywhere, disable an account |
 | **Sign-in services** | Add Google, Authentik and others, see [Single sign-on](sso.md) |
 | **Groups of services** | Let groups at a sign-in service decide about members, admins and groups, see [Groups of the service](sso.md#groups-of-the-service) |
+| **Sign-ins** | All sign-ins to the server, refused ones too |
 | **Platform log** | Who changed what in the platform |
+
+## Connections
+
+**Connections** of an organization has connections of devices to its networks and sign-ins of its members. **Sign-ins** of the
+platform has all sign-ins, also with addresses that have no account. A device connects again after every loss of the
+network, so one day may have many entries. A refused device tries again by itself and is recorded once an hour.
+Attempts over the limit of wrong passwords are not recorded.
+
+Entries are kept for 90 days, see [the settings](configuration.md#the-log-of-connections). The containers `api-public` and
+`api-internal` also print each one as a line of JSON, which a log collector can pick up:
+
+```json
+{"at":"2026-12-31T10:00:00.000Z","event":"connect","ok":true,"reason":null,"user_id":"…","who":"bob@example.com","device":"laptop","organization_id":"…","network":"office","address":"198.51.100.9"}
+```
 
 ## Common tasks
 

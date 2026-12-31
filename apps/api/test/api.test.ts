@@ -3,10 +3,11 @@ import { test, type TestContext } from 'node:test';
 import { Code, ConnectError, createClient, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-node';
 import { sql } from 'kysely';
+import { forgetConnections } from '../src/connections.js';
 import { toLabel } from '../src/dns.js';
 import { AccessService, type WatchChangesResponse } from '../src/gen/sitka/v1/coordinator_pb.js';
 import { freeIp, parseCidr } from '../src/ip.js';
-import { adm, adminLogin, call, int, key, login, owner, password, pub, publicDb, setup } from './helpers.js';
+import { adm, adminDb, adminLogin, call, int, key, login, owner, password, pub, publicDb, setup } from './helpers.js';
 
 const accessWith = (secret: string) => createClient(AccessService, createConnectTransport({
   baseUrl: int, httpVersion: '1.1',
@@ -88,6 +89,45 @@ test('group access is granted and revoked', async (t) => {
   await call(adm, root, 'DELETE', `/v1/platform/users/${bob}/disabled`);
   const actions = (await call(adm, root, 'GET', `${org}/audit`)).map((e: any) => e.action);
   assert.ok(actions.includes('group-members.remove'));
+});
+
+test('sign-ins and connections are recorded', async () => {
+  await owner.deleteFrom('connection_log').execute();
+  const root = await adminLogin('root@example.com');
+  const org = `/v1/organizations/${(await call(adm, root, 'GET', '/v1/me')).organizations[0].id}`;
+  const gil = (await call(adm, root, 'POST', `${org}/members`, { email: 'gil@example.com', password })).id;
+  const net = (await call(adm, root, 'POST', `${org}/networks`, { name: 'logged', cidr: '10.44.0.0/24' })).id;
+  await call(adm, root, 'PUT', `${org}/network-users/${net}/${gil}`);
+  await call(pub, '', 'POST', '/v1/login', { email: 'gil@example.com', password: 'wrong', name: 'tablet' }, 401);
+  await call(pub, '', 'POST', '/v1/login', { email: 'nobody@example.com', password }, 401);
+  const { token } = await call(pub, '', 'POST', '/v1/login', { email: 'gil@example.com', password, name: 'tablet' });
+  const { id: nodeId } = await call(pub, token, 'POST', `/v1/networks/${net}/join`, { name: 'tablet', public_key: key() });
+  await access.authenticate({ token, nodeId, address: '198.51.100.9' });
+  await access.authenticate({ token, nodeId }); // the coordinator checks again by itself
+  await call(adm, root, 'DELETE', `${org}/network-users/${net}/${gil}`);
+  for (let i = 0; i < 3; i++) await denied(access.authenticate({ token, nodeId, address: '198.51.100.9' }), Code.PermissionDenied);
+
+  const show = (rows: any[]) => rows.map((e) => [e.event, e.ok, e.who, e.device, e.network, e.address]).reverse();
+  const entries = await call(adm, root, 'GET', `${org}/connections`);
+  assert.deepEqual(show(entries), [
+    ['sign_in', false, 'gil@example.com', 'tablet', null, '127.0.0.1'],
+    ['sign_in', true, 'gil@example.com', 'tablet', null, '127.0.0.1'],
+    ['connect', true, 'gil@example.com', 'tablet', 'logged', '198.51.100.9'],
+    ['connect', false, 'gil@example.com', 'tablet', 'logged', '198.51.100.9'], // once, though the client tries again
+  ]);
+  assert.equal((await call(adm, root, 'GET', `${org}/connections?before=${entries[1].id}`)).length, 2);
+  await call(adm, root, 'GET', `${org}/connections?before=x`, undefined, 400);
+  const platform = await call(adm, root, 'GET', '/v1/platform/connections');
+  assert.ok(platform.some((e: any) => e.who === 'nobody@example.com') && platform.every((e: any) => e.event === 'sign_in'));
+  const other = `/v1/organizations/${(await call(adm, root, 'POST', '/v1/platform/organizations', { name: 'elsewhere' })).id}`;
+  assert.ok((await call(adm, root, 'GET', `${other}/connections`)).every((e: any) => e.who === 'root@example.com'));
+
+  await assert.rejects(sql`SELECT 1 FROM connection_log`.execute(publicDb), /permission denied/);
+  await owner.updateTable('connection_log').set({ at: new Date(Date.now() - 31 * 24 * 3600_000) }).where('id', '=', entries[0].id).execute();
+  await forgetConnections(adminDb, 30);
+  assert.equal((await call(adm, root, 'GET', `${org}/connections`)).length, 3);
+  await forgetConnections(adminDb, 0);
+  assert.equal((await call(adm, root, 'GET', '/v1/platform/connections')).length, 0);
 });
 
 test('organizations are isolated', async () => {

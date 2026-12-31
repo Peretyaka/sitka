@@ -20,6 +20,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 GRANT SELECT (user_id), DELETE ON sessions TO sitka_admin;
 GRANT SELECT ON network_access, active_nodes TO sitka_admin;
 GRANT SELECT, INSERT ON audit_log TO sitka_admin;
+GRANT INSERT ON connection_log TO sitka_public;          -- it can neither read nor clean its own traces
+GRANT SELECT, DELETE ON connection_log TO sitka_admin;
 
 -- They run with the rights of the owner of the database.
 REVOKE ALL ON FUNCTION apply_provider_rules, create_provider_user FROM PUBLIC;
