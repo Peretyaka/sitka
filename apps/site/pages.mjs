@@ -13,6 +13,7 @@ export const SECTIONS = [
     ['configuration', 'docs/configuration.md', 'All environment variables, profiles, ports and server commands.'],
     ['kubernetes', 'docs/kubernetes.md', 'Installing with the Helm chart: images, database, relay, ingress controllers.'],
     ['admin', 'docs/admin.md', 'Roles, sections of the admin panel and common tasks.'],
+    ['api', 'docs/api.md', 'API keys for scripts, CI and Terraform, what they may do, the OpenAPI description, what stays stable.'],
     ['sso', 'docs/sso.md', 'Google, GitHub, GitLab, Authentik, Keycloak, Entra ID and other OpenID Connect providers.'],
   ]],
   ['Devices', [

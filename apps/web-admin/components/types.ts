@@ -7,6 +7,9 @@ export interface Device { id: string; name: string; ip: string; network_id: stri
 export interface EnrollmentKey { id: string; name: string; network: string; reusable: boolean; used_at: string | null; expires_at: string }
 export interface Route { id: string; cidr: string; node: string; network: string }
 export interface Site { id: string; domain: string; node: string; network: string }
+export interface ApiKey {
+  id: string; name: string; scope: 'read' | 'networks' | 'members' | 'all'; created_by: string | null; used_at: string | null; expires_at: string;
+}
 export interface AccessRule {
   id: string; network_id: string; network: string; from_kind: 'everyone' | 'group' | 'user' | 'node'; from: string | null;
   to_kind: 'everything' | 'node' | 'route' | 'internet'; to: string | null; protocol: 'tcp' | 'udp' | 'icmp' | null; ports: string | null;

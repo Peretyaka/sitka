@@ -16,7 +16,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON device_signins, sso_states, attempts TO 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     users, admin_sessions, organizations, organization_members, groups, group_members,
     networks, network_users, network_groups, enrollment_keys, nodes,
-    identity_providers, provider_rules, user_identities, admin_sso_states, admin_attempts, admin_totp, removed_keys, network_routes, network_records, network_domains, network_zones, access_rules TO sitka_admin;
+    identity_providers, provider_rules, user_identities, admin_sso_states, admin_attempts, admin_totp, removed_keys, network_routes, network_records, network_domains, network_zones, access_rules, api_keys TO sitka_admin;
 GRANT SELECT (user_id), DELETE ON sessions TO sitka_admin;
 GRANT SELECT ON network_access, active_nodes TO sitka_admin;
 GRANT SELECT, INSERT ON audit_log TO sitka_admin;

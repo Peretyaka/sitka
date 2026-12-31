@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
-  createParamDecorator, ForbiddenException, Inject, Injectable, UnauthorizedException,
+  createParamDecorator, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException,
   type CanActivate, type ExecutionContext,
 } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
@@ -8,10 +8,15 @@ import type { Request, Response } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { DB, type Db } from './db.js';
+import { covers, operationOf } from './operation.js';
 import { clientKey, limited, type Contour } from './limit.js';
 import { seal, sessionPlace } from './secrets.js';
 
-export interface User { id: string; email: string; name: string; is_platform_admin: boolean }
+export interface User {
+  id: string; email: string; name: string; is_platform_admin: boolean;
+  /** Set if this is not a person but a key, whose id and name are above. */
+  api_key?: { organization_id: string };
+}
 
 const DAY_MS = 24 * 3600_000;
 const CLIENT_TTL_DAYS = 90;
@@ -171,6 +176,31 @@ export class AdminGuard extends FirstFactorGuard {
   constructor(@Inject(DB) db: Db) { super(db); }
   protected override accept(mfa: boolean) {
     if (!mfa) throw new ForbiddenException('two-factor code required');
+    return true;
+  }
+}
+
+export const API_KEY_PREFIX = 'ska_';
+
+/** Accepts an admin, and API keys where a handler is marked with `@Operation`. */
+@Injectable()
+export class ManagerGuard extends AdminGuard {
+  constructor(@Inject(DB) db: Db) { super(db); }
+  override async canActivate(context: ExecutionContext) {
+    const req = context.switchToHttp().getRequest<SignedInRequest>();
+    const token = bearer(req);
+    if (!token.startsWith(API_KEY_PREFIX)) return super.canActivate(context);
+    const key = await this.db.selectFrom('api_keys').select(['id', 'name', 'scope', 'organization_id', 'used_at'])
+      .where('token_hash', '=', hashToken(token)).where('expires_at', '>', new Date()).executeTakeFirst();
+    if (!key) throw new UnauthorizedException('this API key is wrong or has expired');
+    if (req.params.org !== undefined && req.params.org !== key.organization_id) throw new NotFoundException('not found');
+    const operation = operationOf(context.getHandler());
+    if (!operation) throw new ForbiddenException('API keys cannot do this');
+    if (!covers(key.scope, operation.scope)) throw new ForbiddenException(`this API key has the scope ${key.scope}, ${operation.scope} is needed`);
+    if (!key.used_at || key.used_at.getTime() < Date.now() - 60_000) {
+      await this.db.updateTable('api_keys').set({ used_at: new Date() }).where('id', '=', key.id).execute();
+    }
+    req.user = { id: key.id, email: '', name: key.name, is_platform_admin: false, api_key: { organization_id: key.organization_id } };
     return true;
   }
 }

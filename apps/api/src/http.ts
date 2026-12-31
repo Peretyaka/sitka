@@ -13,7 +13,7 @@ import { securityHeaders } from './web.js';
 
 /** Validates a request body against a schema. */
 export class Validate<T> implements PipeTransform<unknown, T> {
-  constructor(private readonly schema: ZodType<T>) {}
+  constructor(readonly schema: ZodType<T>) {}
   transform(value: unknown): T {
     const result = this.schema.safeParse(value);
     if (result.success) return result.data;

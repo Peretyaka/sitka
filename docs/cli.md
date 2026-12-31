@@ -72,5 +72,5 @@ but not added.
 The command `sitka` finds another socket through the variable `SITKA_SOCKET`. The daemon connects by itself with
 `SITKA_SERVER`, `SITKA_KEY` and `SITKA_SHARE`, see [A node in a container](configuration.md#a-node-in-a-container).
 
-The HTTP API of the server and the local API of the daemon are not stable yet and have no documentation: for scripts
-use the command line.
+The local API of the daemon is not stable and has no documentation: for scripts on a device use the command line. To manage the
+server from scripts there is an [HTTP API](api.md).

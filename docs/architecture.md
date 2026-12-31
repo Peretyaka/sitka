@@ -58,6 +58,9 @@ rules.
   admin ones included; servers with keys are not affected.
 - **The admin panel** always requires a second factor (TOTP). The public process cannot read TOTP secrets.
   The session is in a cookie that scripts cannot read, for 12 hours.
+- **API keys** let scripts use a part of the admin API. A handler accepts them only if it is marked with `@Operation`, which
+  also puts it into the OpenAPI description, so nothing is open to keys by accident. A key acts as an admin of one
+  organization, never as an owner, and cannot manage keys. The public process has no access to their table.
 - Failed attempts in 15 minutes: 20 per email, 30 per address (per /64 for IPv6), 10 per TOTP code. As a
   consequence, an outsider can block password sign-in for somebody for a while, but not SSO.
 - A device removed by an administrator does not come back with its old key. The owner can add it again by

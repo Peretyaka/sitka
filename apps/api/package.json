@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p .",
+    "openapi": "tsc -p . && node dist/src/print-openapi.js > ../../docs/openapi.json",
     "test": "tsc -p . && node --test --test-concurrency=1 --test-timeout=60000 dist/test/*.test.js"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 import { Kysely, PostgresDialect, type ColumnType, type Generated } from 'kysely';
 import pg from 'pg';
+import type { Scope } from './operation.js';
 
 export type Role = 'owner' | 'admin' | 'member';
 
@@ -66,8 +67,12 @@ export interface Database {
     created_at: Generated<Date>; endpoint: string | null; gateway_id: string | null; exit: Generated<boolean>;
     session_id: string | null; domains_slot: number | null;
   };
+  api_keys: {
+    id: Generated<string>; organization_id: string; name: string; token_hash: Buffer; scope: Scope; created_by: string | null;
+    created_at: Generated<Date>; expires_at: Date; used_at: Date | null;
+  };
   audit_log: {
-    id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string;
+    id: Generated<string>; at: Generated<Date>; organization_id: string | null; actor_id: string; actor_name: string | null;
     action: string; details: ColumnType<unknown, string>;
   };
   connection_log: {

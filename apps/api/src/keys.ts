@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { Body, Controller, Delete, Get, Inject, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
+import * as answers from './answers.js';
 import { audit } from './audit.js';
-import { AdminGuard, CurrentUser, hashToken, type User } from './auth.js';
+import { ManagerGuard, CurrentUser, hashToken, type User } from './auth.js';
 import { DB, type Db } from './db.js';
 import { Validate } from './http.js';
+import { Operation } from './operation.js';
 import { managerRole } from './roles.js';
 
 const keyInput = z.object({
@@ -14,18 +16,20 @@ const keyInput = z.object({
 
 /** Keys that connect servers without a person behind them. */
 @Controller('v1/organizations/:org/keys')
-@UseGuards(AdminGuard)
+@UseGuards(ManagerGuard)
 export class KeyController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  @Operation('read', 'Server keys', answers.serverKeys)
   @Get() async list(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
     return this.db.selectFrom('enrollment_keys').innerJoin('networks', 'networks.id', 'enrollment_keys.network_id')
-      .select(['enrollment_keys.id', 'enrollment_keys.name', 'networks.name as network', 'reusable', 'used_at', 'expires_at'])
+      .select(['enrollment_keys.id', 'enrollment_keys.name', 'network_id', 'networks.name as network', 'reusable', 'used_at', 'expires_at'])
       .where('enrollment_keys.organization_id', '=', org).orderBy('networks.name').orderBy('enrollment_keys.name').execute();
   }
 
   /** The key itself is returned only here. */
+  @Operation('networks', 'Create a key that adds servers to a network', answers.serverKey)
   @Post() async create(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(keyInput)) input: z.infer<typeof keyInput>) {
     await managerRole(this.db, user, org);
     const { days, ...values } = input;
@@ -40,6 +44,7 @@ export class KeyController {
   }
 
   /** Also disconnects every server that uses the key. */
+  @Operation('networks', 'Delete a server key and disconnect its servers', answers.nothing)
   @Delete(':id') async remove(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
     await managerRole(this.db, user, org);
     await this.db.transaction().execute(async (tx) => {
