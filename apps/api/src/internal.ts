@@ -10,7 +10,7 @@ import { parsePorts } from './access.js';
 import { findMachine, hashToken, type Machine } from './auth.js';
 import { record } from './connections.js';
 import type { Db } from './db.js';
-import { domainsCidr, networkNames, toLabel } from './dns.js';
+import { domainsCidr, networkNames, networkZones, toLabel } from './dns.js';
 import { AccessService, WatchChangesResponseSchema, type WatchChangesResponse } from './gen/sitka/v1/coordinator_pb.js';
 
 const HEARTBEAT_MS = 15_000;
@@ -177,7 +177,7 @@ const routes = (db: Db, feed: ChangeFeed) => (router: ConnectRouter) => router.s
         closed: !network.open, rules: network.open ? [] : await accessRules(db, networkId),
         networkId: network.id, name: network.name, cidr: network.cidr, isolated: network.isolated,
         dnsName: toLabel(network.name) || `net-${network.id.slice(0, 8)}`, organizationDnsName: toLabel(network.organization) || 'org',
-        records: await networkNames(db, networkId),
+        records: await networkNames(db, networkId), zones: await networkZones(db, networkId),
         nodes: nodes.map((n) => ({
           id: n.id, name: n.name, userEmail: n.user_email ?? '', publicKey: Buffer.from(n.public_key, 'base64'), ip: n.ip,
           routes: routes.filter((r) => r.node_id === n.id).map((r) => r.cidr),

@@ -8,10 +8,12 @@ export interface Peer {
 }
 /** A domain that the network offers to open through one of its devices. */
 export interface Site { domain: string; via: string; used: boolean; ready: boolean }
+/** A real domain in which the network has names of its own. */
+export interface OwnDomain { domain: string; names: string[]; used: boolean }
 export interface Status extends Account {
   id: string; network: string; ip: string; local: string; real: string; error?: string; domain?: string; dns: boolean;
   peers: Peer[]; routes: { real: string; local: string; via: string }[];
-  sites: Site[]; shared_sites: string[]; offered_sites: string[];
+  domains?: OwnDomain[]; sites: Site[]; shared_sites: string[]; offered_sites: string[];
   shared: string[]; offered: string[]; exits: string[]; exit?: string; exit_ready: boolean;
   /** Only what the rules of the network allow can pass. */
   closed?: boolean;

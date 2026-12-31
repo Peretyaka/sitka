@@ -618,6 +618,8 @@ type Status struct {
 	Sites        []SiteStatus `json:"sites"`
 	SharedSites  []string     `json:"shared_sites"`
 	OfferedSites []string     `json:"offered_sites"`
+	// Domains are real ones in which the network has names of its own.
+	Domains []DomainStatus `json:"domains"`
 	// Exits can carry internet traffic. Exit does so for this host; until it is
 	// ready, the traffic is blocked.
 	Exits     []string `json:"exits"`
@@ -625,6 +627,12 @@ type Status struct {
 	ExitReady bool     `json:"exit_ready"`
 	// Closed networks let only what their rules allow pass, and show only devices from rules.
 	Closed bool `json:"closed"`
+}
+
+type DomainStatus struct {
+	Domain string   `json:"domain"`
+	Names  []string `json:"names"` // the full ones; "*." stands for all others
+	Used   bool     `json:"used"`  // by this device, as its user chose
 }
 
 type RouteStatus struct {
@@ -635,7 +643,7 @@ type RouteStatus struct {
 
 func (t *tunnel) status() Status {
 	s := Status{ID: t.link.NetworkID, Network: t.link.Label, Server: t.link.Server, Email: t.link.Email, Peers: []PeerStatus{}, Exits: []string{},
-		Sites: []SiteStatus{}, SharedSites: []string{}, OfferedSites: []string{},
+		Sites: []SiteStatus{}, SharedSites: []string{}, OfferedSites: []string{}, Domains: []DomainStatus{},
 		Routes: []RouteStatus{}, Shared: []netip.Prefix{}, Offered: []netip.Prefix{}}
 	t.d.mu.Lock()
 	exit := t.link.Exit
@@ -688,6 +696,9 @@ func (t *tunnel) status() Status {
 	for _, o := range t.sites {
 		used := slices.ContainsFunc(t.lookups, func(l dns.Site) bool { return l.Domain == o.domain })
 		s.Sites = append(s.Sites, SiteStatus{o.domain, o.node, used, ready[o.id]})
+	}
+	for _, o := range t.domains {
+		s.Domains = append(s.Domains, DomainStatus{o.domain, append([]string{}, slices.Sorted(maps.Keys(o.hosts))...), slices.Contains(t.chosen, o.domain)})
 	}
 	for _, v := range t.behind {
 		g := t.peers[v.gateway]

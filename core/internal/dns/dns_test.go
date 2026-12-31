@@ -81,3 +81,29 @@ func TestResolver(t *testing.T) {
 		t.Error("junk was answered")
 	}
 }
+
+func TestHosts(t *testing.T) {
+	a := netip.MustParseAddr
+	hosts := map[string]netip.Addr{
+		"crm.internal.example.com": a("10.7.0.1"), "*.dev.example.com": a("10.7.0.2"), "*.deep.dev.example.com": a("10.7.0.3"), "me.dev.example.com": a("10.7.0.4"),
+	}
+	for name, want := range map[string]string{
+		"crm.internal.example.com": "10.7.0.1", "a.crm.internal.example.com": "", "www.internal.example.com": "", "internal.example.com": "", "example.com": "",
+		"x.dev.example.com": "10.7.0.2", "x.y.dev.example.com": "10.7.0.2", "x.deep.dev.example.com": "10.7.0.3", "me.dev.example.com": "10.7.0.4", "dev.example.com": "", "": "",
+	} {
+		got := ""
+		if addr, ok := Host(hosts, name); ok {
+			got = addr.String()
+		}
+		if got != want {
+			t.Errorf("%q: %s, want %s", name, got, want)
+		}
+	}
+	var r Resolver
+	r.SetHosts(hosts)
+	for name, want := range map[string]dnsmessage.RCode{"CRM.internal.example.com.": dnsmessage.RCodeSuccess, "www.internal.example.com.": dnsmessage.RCodeRefused} {
+		if _, code := r.lookup(name); code != want {
+			t.Errorf("%s: %v", name, code)
+		}
+	}
+}

@@ -32,7 +32,8 @@ type SiteStatus struct {
 const everySite = "all"
 
 // Use sends connections to a site through the device that a network offers for it,
-// or stops that. An admin cannot turn it on for people, or they would not know who
+// or stops that. In the same way it turns on the names that a network has in a real domain.
+// An admin cannot turn it on for people, or they would not know who
 // sees which sites they open.
 func (d *Daemon) Use(name, email, domain string, on bool) error {
 	if domain != everySite {
@@ -50,10 +51,14 @@ func (d *Daemon) Use(name, email, domain string, on bool) error {
 	d.mu.Lock()
 	t := d.tunnels[l]
 	d.mu.Unlock()
-	var offered []string
+	var offered, sites []string
 	if t != nil {
 		t.mu.Lock()
 		for _, o := range t.sites {
+			sites = append(sites, o.domain)
+		}
+		offered = slices.Clone(sites)
+		for _, o := range t.domains {
 			offered = append(offered, o.domain)
 		}
 		t.mu.Unlock()
@@ -68,6 +73,9 @@ func (d *Daemon) Use(name, email, domain string, on bool) error {
 	}
 	if on {
 		for _, c := range chosen {
+			if !slices.Contains(sites, c) {
+				continue
+			}
 			if h := d.ownHost(c); h != "" {
 				return fmt.Errorf("%s includes %s, which Sitka itself needs; ask the administrator for narrower domains", c, h)
 			}
@@ -104,22 +112,41 @@ func (d *Daemon) Use(name, email, domain string, on bool) error {
 // ownHost returns a server of Sitka in a domain. It must be reachable without any
 // network, or the network could not start.
 func (d *Daemon) ownHost(domain string) string {
+	for _, h := range d.ownHosts() {
+		if dns.Within(h, domain) {
+			return h
+		}
+	}
+	return ""
+}
+
+func (d *Daemon) ownHosts() (out []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, a := range d.state.Accounts {
-		if u, err := url.Parse(a.Server); err == nil && dns.Within(strings.ToLower(u.Hostname()), domain) {
-			return u.Hostname()
+		if u, err := url.Parse(a.Server); err == nil {
+			out = append(out, strings.ToLower(u.Hostname()))
 		}
 	}
 	for _, t := range d.tunnels {
 		t.mu.Lock()
-		host := t.relay.GetHost()
+		if host := t.relay.GetHost(); host != "" {
+			out = append(out, strings.ToLower(host))
+		}
 		t.mu.Unlock()
-		if dns.Within(strings.ToLower(host), domain) {
-			return host
+	}
+	return out
+}
+
+// usedDomains returns the own domains that this device's user has turned on. The caller
+// holds t.mu.
+func (t *tunnel) usedDomains() (out []ownDomain) {
+	for _, o := range t.domains {
+		if slices.Contains(t.chosen, o.domain) {
+			out = append(out, o)
 		}
 	}
-	return ""
+	return out
 }
 
 // used returns the sites that go through this network and the ranges they need.

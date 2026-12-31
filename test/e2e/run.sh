@@ -119,6 +119,18 @@ sitka laptop down office
 on laptop resolvectl domain sitka0 | has office && die "domains are left after disconnecting"
 sitka laptop up office >/dev/null
 retry looked_up bob-bob.office 10.7.0.1 # the first network again
+ZONE=$(api POST "/organizations/$ORG1/dns-zones" "{\"network_id\":\"$NET1\",\"domain\":\"internal.example.com\"}" | jq -r .id)
+api POST "/organizations/$ORG1/dns-records" "{\"network_id\":\"$NET1\",\"zone_id\":\"$ZONE\",\"name\":\"crm\",\"ip\":\"10.7.0.1\"}" >/dev/null
+has_names() { sitka laptop status | has 'has names in internal.example.com: sitka use .*office internal.example.com'; }
+retry has_names
+if looked_up crm.internal.example.com 10.7.0.1; then die "a real domain is answered without consent"; fi
+sitka laptop use office internal.example.com
+retry looked_up crm.internal.example.com 10.7.0.1
+on laptop resolvectl domain sitka0 | has '~crm.internal.example.com' || die "the system does not ask about the name"
+if on laptop resolvectl domain sitka0 | has '~internal.example.com'; then die "the system asks about the whole domain"; fi
+sitka laptop unuse office internal.example.com
+if looked_up crm.internal.example.com 10.7.0.1; then die "the name is left"; fi
+api DELETE "/organizations/$ORG1/dns-zones/$ZONE" >/dev/null
 sitka laptop down office
 api PATCH "/organizations/$ORG1/networks/$NET1" '{"isolated":true}' >/dev/null
 hidden() { ! sitka alice status | has bob@example.com && ! on alice ping -c1 -W1 10.7.0.1; }

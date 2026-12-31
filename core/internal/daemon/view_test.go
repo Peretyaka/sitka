@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	pb "sitka/gen/sitka/v1"
+	"sitka/internal/client"
+	"sitka/internal/mux"
 )
 
 func TestSites(t *testing.T) {
@@ -152,5 +154,36 @@ func TestRulesOfSnapshot(t *testing.T) {
 	s.Closed = false
 	if v, _ := parseSnapshot(s, cidr, "gate"); v.filter != nil {
 		t.Error("an open network has a filter")
+	}
+}
+
+func TestOwnDomains(t *testing.T) {
+	d := &Daemon{state: state{Accounts: []client.Account{{Server: "https://VPN.example.com"}}}}
+	a := netip.MustParseAddr("10.7.0.1")
+	zone := func(domain string, names ...string) *pb.Zone {
+		z := &pb.Zone{Domain: domain}
+		for _, n := range names {
+			z.Records = append(z.Records, &pb.DnsRecord{Name: n, Ip: a.String()})
+		}
+		return z
+	}
+	office := mux.Route{Real: netip.MustParsePrefix("10.7.0.0/24"), Local: netip.MustParsePrefix("198.19.0.0/24")}
+	got, err := d.ownDomains(&pb.NetworkSnapshot{Zones: []*pb.Zone{
+		zone("example.com", "@", "crm", "vpn", "*"), zone("com", "bank"), zone("internal.example.com", "*"),
+	}}, func(r []*pb.DnsRecord) map[string]netip.Addr { return names(r, office, nil, nil) })
+	if err == nil || strings.Count(err.Error(), "ignoring") != 3 { // vpn, * and com
+		t.Errorf("problems: %v", err)
+	}
+	if len(got) != 2 || fmt.Sprint(got[0].hosts, got[1].hosts) != "map[crm.example.com:198.19.0.1 example.com:198.19.0.1] map[*.internal.example.com:198.19.0.1]" {
+		t.Errorf("got %v", got)
+	}
+	b := netip.MustParseAddr("10.7.0.2")
+	merged := hosts([]ownDomain{{"a.example.com", map[string]netip.Addr{"x.a.example.com": a}}, {"example.com", map[string]netip.Addr{"x.a.example.com": b, "y.example.com": b}}})
+	if merged["x.a.example.com"] != a || merged["y.example.com"] != b {
+		t.Errorf("merged %v", merged)
+	}
+	tun := &tunnel{domains: got, chosen: []string{"internal.example.com", "other.example"}}
+	if used := tun.usedDomains(); len(used) != 1 || used[0].domain != "internal.example.com" {
+		t.Errorf("used %v", used)
 	}
 }

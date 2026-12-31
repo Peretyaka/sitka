@@ -25,15 +25,14 @@ const routeInput = z.object({
     return z.NEVER;
   }),
 });
-const domainInput = z.object({
-  node_id: z.uuid(),
-  domain: z.string().transform((value, ctx) => {
-    const domain = toDomain(value);
-    if (domain) return domain;
-    ctx.addIssue({ code: 'custom', message: 'must be a domain, such as crm.example.com' });
-    return z.NEVER;
-  }),
+const domain = z.string().transform((value, ctx) => {
+  const parsed = toDomain(value);
+  if (parsed) return parsed;
+  ctx.addIssue({ code: 'custom', message: 'must be a domain, such as crm.example.com' });
+  return z.NEVER;
 });
+const domainInput = z.object({ node_id: z.uuid(), domain });
+const zoneInput = z.object({ network_id: z.uuid(), domain });
 const gatewayInput = z.object({
   endpoint: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[1-9]\d{0,4}$/, 'must be host:port')
     .refine((value) => Number(value.split(':')[1]) < 65536, 'must be host:port').nullable(),
@@ -45,10 +44,16 @@ const peerInput = z.object({
   public_key: wireguardKey.optional(),
 });
 
+const LABEL = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
 const recordInput = z.object({
-  network_id: z.uuid(), ip: z.ipv4(),
-  name: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, 'use letters a-z, digits and hyphens, without dots'),
-});
+  network_id: z.uuid(), ip: z.ipv4(), name: z.string().trim().toLowerCase().max(200),
+  /** A name in an own domain of the network. */
+  zone_id: z.uuid().nullable().default(null),
+}).refine((r) => r.zone_id || new RegExp(`^${LABEL}$`).test(r.name), { path: ['name'], message: 'use letters a-z, digits and hyphens, without dots' })
+  .refine((r) => !r.zone_id || r.name === '@' || new RegExp(`^(\\*|(\\*\\.)?${LABEL}(\\.${LABEL})*)$`).test(r.name),
+    { path: ['name'], message: 'use a name such as crm, * for all names, or @ for the domain itself' });
+/** Clients tell the system about each name, and systems have limits. */
+const ZONE_RECORDS = 200;
 
 function newKeyPair() {
   const { publicKey, privateKey } = generateKeyPairSync('x25519');
@@ -162,9 +167,41 @@ export class RoutingController {
 
   @Get('dns-records') async records(@CurrentUser() user: User, @Param('org') org: string) {
     await managerRole(this.db, user, org);
-    return this.db.selectFrom('network_records').innerJoin('networks', 'networks.id', 'network_id')
-      .select(['network_records.id', 'network_records.name', 'ip', 'networks.name as network'])
-      .where('organization_id', '=', org).orderBy('networks.name').orderBy('network_records.name').execute();
+    return this.db.selectFrom('network_records').innerJoin('networks', 'networks.id', 'network_id').leftJoin('network_zones', 'network_zones.id', 'zone_id')
+      .select(['network_records.id', 'network_records.name', 'ip', 'networks.name as network', 'network_zones.domain'])
+      .where('organization_id', '=', org).orderBy('networks.name').orderBy('network_zones.domain', (o) => o.asc().nullsFirst()).orderBy('network_records.name').execute();
+  }
+
+  @Get('dns-zones') async zones(@CurrentUser() user: User, @Param('org') org: string) {
+    await managerRole(this.db, user, org);
+    return this.db.selectFrom('network_zones').innerJoin('networks', 'networks.id', 'network_id')
+      .select(['network_zones.id', 'network_zones.domain', 'network_id', 'networks.name as network'])
+      .where('organization_id', '=', org).orderBy('networks.name').orderBy('domain').execute();
+  }
+
+  /** Lets a network have names in a real domain. Each person decides whether to use them. */
+  @Post('dns-zones')
+  async addZone(@CurrentUser() user: User, @Param('org') org: string, @Body(new Validate(zoneInput)) input: z.infer<typeof zoneInput>) {
+    await managerRole(this.db, user, org);
+    return this.db.transaction().execute(async (tx) => {
+      if (!await tx.selectFrom('networks').select('id').where('id', '=', input.network_id).where('organization_id', '=', org).executeTakeFirst()) throw new NotFoundException('not found');
+      const { id } = await tx.insertInto('network_zones').values(input).returning('id').executeTakeFirstOrThrow();
+      await audit(tx, user, org, 'dns.zone.create', { id, ...input });
+      return { id };
+    });
+  }
+
+  @Delete('dns-zones/:id')
+  async removeZone(@CurrentUser() user: User, @Param('org') org: string, @Param('id') id: string) {
+    await managerRole(this.db, user, org);
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx.deleteFrom('network_zones').where('id', '=', id)
+        .where('network_id', 'in', tx.selectFrom('networks').select('id').where('organization_id', '=', org))
+        .returning(['id', 'domain']).executeTakeFirst();
+      if (!row) throw new NotFoundException('not found');
+      await audit(tx, user, org, 'dns.zone.delete', row);
+    });
+    return {};
   }
 
   @Post('dns-records')
@@ -176,6 +213,10 @@ export class RoutingController {
       const routes = await tx.selectFrom('network_routes').select('cidr').where('network_id', '=', input.network_id).execute();
       if (![network, ...routes].some((r) => overlaps(r.cidr, `${input.ip}/32`))) {
         throw new ConflictException('this address is not in the network or its routes; add a route first');
+      }
+      if (input.zone_id) {
+        const { count } = await tx.selectFrom('network_records').select((eb) => eb.fn.countAll<string>().as('count')).where('zone_id', '=', input.zone_id).executeTakeFirstOrThrow();
+        if (Number(count) >= ZONE_RECORDS) throw new ConflictException(`a domain can have at most ${ZONE_RECORDS} names; use * for the rest`);
       }
       const { id } = await tx.insertInto('network_records').values(input).returning('id').executeTakeFirstOrThrow();
       await audit(tx, user, org, 'dns.create', { id, ...input });

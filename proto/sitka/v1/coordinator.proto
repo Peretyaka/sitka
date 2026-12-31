@@ -71,6 +71,15 @@ message NetworkSnapshot {
   bool closed = 9;
   // Rules about the receiving node and the devices attached to it.
   repeated Rule rules = 10;
+  repeated Zone zones = 11;
+}
+
+// Names in a real domain, for those who turn the domain on. Other names in it are looked up
+// as usual. A record is called after the part before the domain, "@" is the domain itself,
+// and "*" stands for all names below that have no record.
+message Zone {
+  string domain = 1;
+  repeated DnsRecord records = 2;
 }
 
 // Lets connections in one direction pass; answers need no rule. An empty rule allows nothing.
