@@ -5,8 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { BaseUrls } from '../src/http.js';
 import { clientKey } from '../src/limit.js';
+import { recheckSessions } from '../src/recheck.js';
 import { base32, totp } from '../src/totp.js';
-import { adm, adminLogin, adminPassword, call, code, login, owner, password, pub, setCookie, setup } from './helpers.js';
+import { adm, adminLogin, adminPassword, call, code, login, owner, password, pub, publicDb, setCookie, setup } from './helpers.js';
 
 setup();
 
@@ -14,6 +15,9 @@ setup();
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 let person: { sub: string; email: string; email_verified?: boolean };
 let forgeNonce = false;
+let idpDown = false;
+let lastScope: string | null;
+const refresh = { valid: '', next: 0 }; // a token works once
 let idp: Server, issuer: string;
 const codes = new Map<string, URLSearchParams>();
 
@@ -23,7 +27,7 @@ before(async () => {
     const url = new URL(req.url!, issuer);
     const send = (body: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)); };
     if (url.pathname === '/.well-known/openid-configuration') {
-      return send({ issuer, authorization_endpoint: `${issuer}/auth`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks` });
+      return send({ issuer, authorization_endpoint: `${issuer}/auth`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, scopes_supported: ['openid', 'offline_access'] });
     }
     if (url.pathname === '/jwks') return send({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: '1', alg: 'RS256', use: 'sig' }] });
     if (url.pathname === '/api/v3/user') return send({ id: 7 });
@@ -31,6 +35,11 @@ before(async () => {
     let body = '';
     for await (const chunk of req) body += chunk;
     const form = new URLSearchParams(body);
+    if (idpDown) return send({ error: 'temporarily_unavailable' }, 503);
+    if (form.get('grant_type') === 'refresh_token') {
+      if (form.get('refresh_token') !== refresh.valid) return send({ error: 'invalid_grant' }, 400);
+      return send({ access_token: 'a', token_type: 'bearer', refresh_token: refresh.valid = `r${++refresh.next}` });
+    }
     const asked = codes.get(form.get('code') ?? '');
     const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
     if (!asked || asked.get('code_challenge') !== challenge || asked.get('redirect_uri') !== form.get('redirect_uri')) {
@@ -41,7 +50,9 @@ before(async () => {
     const nonce = forgeNonce ? 'forged' : asked.get('nonce');
     const input = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: issuer, aud: 'sitka', iat: now, exp: now + 60, nonce, ...person })}`;
     const signature = createSign('RSA-SHA256').update(input).sign(privateKey).toString('base64url');
-    send({ access_token: 'a', token_type: 'bearer', id_token: `${input}.${signature}` });
+    lastScope = asked.get('scope');
+    const lasting = lastScope?.includes('offline_access') ? { refresh_token: refresh.valid = `r${++refresh.next}` } : {};
+    send({ access_token: 'a', token_type: 'bearer', id_token: `${input}.${signature}`, ...lasting });
   });
   await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
   issuer = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`;
@@ -181,6 +192,52 @@ test('sign-in through providers', async () => {
   const late = await device();
   assert.deepEqual((await call(pub, '', 'GET', `/v1/device/${late.code}`)).providers.map((p: any) => p.name), ['GitHub']);
   await call(pub, '', 'POST', `/v1/device/${late.code}/sso`, { provider: id }, 404);
+});
+
+test('a provider is asked again about devices', async () => {
+  const root = await adminLogin('root@example.com');
+  await owner.deleteFrom('identity_providers').execute();
+  const { id } = await call(adm, root, 'POST', '/v1/platform/providers', { kind: 'oidc', name: 'Company', issuer, client_id: 'sitka', client_secret: 'hush' });
+  person = { sub: 'r1', email: 'root@example.com', email_verified: true };
+  const signIn = async () => {
+    const d = await device();
+    await sso(pub, `/v1/device/${d.code}/sso`, id);
+    return (await poll(d.secret)).token as string;
+  };
+  const row = (token: string) => owner.selectFrom('sessions').selectAll().where('token_hash', '=', createHash('sha256').update(token).digest()).executeTakeFirst();
+  const pass = () => owner.updateTable('sessions').set({ checked_at: new Date(Date.now() - 61 * 60_000) }).execute();
+
+  const unchecked = await signIn(); // off unless asked for
+  assert.equal(lastScope, 'openid email profile');
+  assert.equal((await row(unchecked))!.refresh_token, null);
+
+  await call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { recheck: true });
+  const token = await signIn();
+  assert.equal(lastScope, 'openid email profile offline_access');
+  const first = (await row(token))!.refresh_token!;
+  assert.ok(first.startsWith('v1:'));
+
+  await recheckSessions(publicDb); // too early
+  assert.equal((await row(token))!.refresh_token, first);
+  await pass();
+  await Promise.all([recheckSessions(publicDb), recheckSessions(publicDb)]); // two replicas use the token once
+  const second = (await row(token))!.refresh_token!;
+  assert.notEqual(second, first);
+
+  await pass();
+  idpDown = true;
+  await recheckSessions(publicDb);
+  idpDown = false;
+  assert.equal((await row(token))!.refresh_token, second); // a failure is not a refusal
+
+  await pass();
+  refresh.valid = 'revoked';
+  const password_ = await login('root@example.com');
+  await recheckSessions(publicDb);
+  await call(pub, token, 'GET', '/v1/me', undefined, 401);
+  for (const other of [unchecked, password_]) await call(pub, other, 'GET', '/v1/me');
+  await sso(pub, '/v1/account/sso', id);
+  assert.equal(lastScope, 'openid email profile'); // only devices are checked
 });
 
 test('the admin API requires a second factor', async () => {

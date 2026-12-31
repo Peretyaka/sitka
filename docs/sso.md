@@ -39,8 +39,22 @@ Later sign-ins use the permanent identifier in the service, so a changed email d
 ## How long devices stay signed in
 
 After a sign-in through a service a device stays signed in for 90 days. **Sign in again after** makes it shorter, from
-1 day. Sitka asks the service only during a sign-in, so this is also how long a person who was blocked there can stay
-connected. To disconnect them at once, use **Sign out** or **Disable** in **Users**.
+1 day.
+
+With **Check devices every hour** Sitka also asks the service about each device and disconnects it when the service refuses.
+If the service does not answer, devices stay connected. Without the check, a person who was blocked there stays connected
+until the next sign-in. To disconnect somebody at once, use **Sign out** or **Disable** in **Users**.
+
+The check needs a refresh token:
+
+- Authentik: add the scope mapping `offline_access` to the provider and allow the grant type `refresh_token`.
+- Keycloak: the client scope `offline_access` must be allowed for the client. It is by default.
+- Google shows its consent page at every sign-in then.
+- GitHub cannot be checked.
+
+If a service gives no refresh token, the sign-in works, and `docker compose logs api-public` says that the device will not
+be checked. Devices that signed in before the check was turned on are checked after their next sign-in.
+A person with a password of Sitka can still sign in with it.
 
 A new value applies from the next sign-in of each device. Sign-ins with a password of Sitka always last 90 days.
 

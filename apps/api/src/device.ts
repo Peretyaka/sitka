@@ -6,6 +6,7 @@ import { checkCredentials, credentials, findUser, hashToken, openSession, openWe
 import { DB, type Db } from './db.js';
 import { BASE_URLS, Validate, type BaseUrls } from './http.js';
 import { clientKey, limited } from './limit.js';
+import { seal, signinPlace, unseal } from './secrets.js';
 import { beginSso, finishSso, listProviders, SsoError } from './sso.js';
 
 const TTL_MS = 10 * 60_000;
@@ -46,12 +47,16 @@ export class DeviceController {
       .where('secret_hash', '=', hash).where('expires_at', '>', new Date()).executeTakeFirst();
     if (waiting && !waiting.user_id) return { pending: true };
     const done = waiting && await this.db.deleteFrom('device_signins').where('secret_hash', '=', hash)
-      .returning(['user_id', 'device_name', 'provider_id']).executeTakeFirst();
+      .returning(['user_id', 'user_code', 'device_name', 'provider_id', 'refresh_token']).executeTakeFirst();
     const user = done?.user_id && await findUser(this.db, { id: done.user_id });
     if (!user) throw new NotFoundException('the sign-in request has expired');
-    const provider = done.provider_id === null ? undefined : await this.db.selectFrom('identity_providers').select('session_days')
+    const provider = done.provider_id === null ? undefined : await this.db.selectFrom('identity_providers').select(['id', 'session_days'])
       .where('id', '=', done.provider_id).executeTakeFirstOrThrow(() => new NotFoundException('the sign-in request has expired'));
-    return { token: await openSession(this.db, user, done.device_name, provider?.session_days), user };
+    const origin = provider && {
+      provider_id: provider.id, session_days: provider.session_days,
+      refresh_token: done.refresh_token === null ? undefined : unseal(done.refresh_token, signinPlace(done.user_code)).toString(),
+    };
+    return { token: await openSession(this.db, user, done.device_name, origin), user };
   }
 
   @Get('device/:code')
@@ -85,12 +90,12 @@ export class DeviceController {
   async callback(@Req() req: Request, @Res() res: Response) {
     let page = '/';
     try {
-      const { user, userCode, providerId } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res, (code) => { if (!code) page = '/account/'; });
+      const { user, userCode, providerId, refreshToken } = await finishSso(this.db, 'public', this.baseUrls.of(req), req, res, (code) => { if (!code) page = '/account/'; });
       if (!userCode) {
         await openWebSession(this.db, user, res, this.baseUrls.secure(req));
         return res.redirect(`${this.baseUrls.of(req)}${page}`);
       }
-      if (!await this.confirm(userCode, user, providerId)) throw new SsoError('expired');
+      if (!await this.confirm(userCode, user, providerId, refreshToken)) throw new SsoError('expired');
       res.redirect(`${this.baseUrls.of(req)}/?done=1`);
     } catch (error) {
       if (!(error instanceof SsoError)) throw error;
@@ -112,8 +117,8 @@ export class DeviceController {
   }
 
   /** `provider` is null after a password. */
-  private async confirm(code: string, user: User, provider: string | null) {
-    const row = await this.db.updateTable('device_signins').set({ user_id: user.id, provider_id: provider })
+  private async confirm(code: string, user: User, provider: string | null, refreshToken?: string) {
+    const row = await this.db.updateTable('device_signins').set({ user_id: user.id, provider_id: provider, refresh_token: refreshToken ? seal(refreshToken, signinPlace(code)) : null })
       .where('user_code', '=', code).where('user_id', 'is', null).where('expires_at', '>', new Date())
       .returning('user_code').executeTakeFirst();
     return row !== undefined;

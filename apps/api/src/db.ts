@@ -5,6 +5,7 @@ export type Role = 'owner' | 'admin' | 'member';
 
 interface ClientSessionTable extends SessionTable {
   id: Generated<string>; kind: Generated<'device' | 'web'>; name: Generated<string>; created_at: Generated<Date>;
+  provider_id: string | null; refresh_token: string | null; checked_at: Generated<Date>;
 }
 interface SessionTable { token_hash: Buffer; user_id: string; expires_at: Date }
 interface StateTable {
@@ -14,7 +15,7 @@ interface AttemptTable { key: string; count: number; resets_at: Date }
 export interface ProviderTable {
   id: Generated<string>; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; client_secret: string;
   trust_email: Generated<boolean>; enabled: Generated<boolean>; session_days: Generated<number>;
-  place: Generated<'client' | 'admin' | 'both'>;
+  place: Generated<'client' | 'admin' | 'both'>; recheck: Generated<boolean>;
 }
 
 export interface Database {
@@ -30,7 +31,7 @@ export interface Database {
   admin_attempts: AttemptTable;
   identity_providers: ProviderTable;
   user_identities: { provider_id: string; subject: string; user_id: string };
-  device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; provider_id: string | null; expires_at: Date };
+  device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; provider_id: string | null; refresh_token: string | null; expires_at: Date };
   admin_totp: { user_id: string; secret: string; confirmed: Generated<boolean>; last_step: Generated<string | number> };
   removed_keys: { network_id: string; public_key: string };
   organizations: { id: Generated<string>; name: string };

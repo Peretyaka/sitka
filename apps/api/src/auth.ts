@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   createParamDecorator, ForbiddenException, Inject, Injectable, UnauthorizedException,
   type CanActivate, type ExecutionContext,
@@ -9,6 +9,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { DB, type Db } from './db.js';
 import { clientKey, limited, type Contour } from './limit.js';
+import { seal, sessionPlace } from './secrets.js';
 
 export interface User { id: string; email: string; name: string; is_platform_admin: boolean }
 
@@ -62,10 +63,17 @@ function setCookie(res: Response, name: string, token: string, ttl: number, secu
   res.cookie(name, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', maxAge: ttl });
 }
 
+/** How a person signed in through a provider. The refresh token is there if it should be asked again. */
+export interface SsoOrigin { provider_id: string; session_days: number; refresh_token?: string }
+
 /** `name` is what the person will see in the list of their devices. */
-export async function openSession(db: Db, user: User, name: string, days = CLIENT_TTL_DAYS) {
-  const { token, row } = newSession(user, days * DAY_MS);
-  await db.insertInto('sessions').values({ ...row, name }).execute();
+export async function openSession(db: Db, user: User, name: string, origin?: SsoOrigin) {
+  const { token, row } = newSession(user, (origin?.session_days ?? CLIENT_TTL_DAYS) * DAY_MS);
+  const id = randomUUID();
+  await db.insertInto('sessions').values({
+    ...row, id, name, provider_id: origin?.provider_id ?? null,
+    refresh_token: origin?.refresh_token ? seal(origin.refresh_token, sessionPlace(id)) : null,
+  }).execute();
   return token;
 }
 
