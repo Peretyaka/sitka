@@ -24,6 +24,9 @@ Only a platform administrator can do it.
 
 The application needs the scopes `openid email profile`; for GitHub it is an OAuth app.
 
+In Authentik the provider must allow the grant type `authorization_code`. A provider created through Terraform or the API
+may have an empty `grant_types` list, and then Authentik answers every sign-in with "The request is otherwise malformed".
+
 ## Unverified addresses
 
 The first sign-in finds the account by email, so Sitka accepts only addresses that the service has confirmed. Authentik
