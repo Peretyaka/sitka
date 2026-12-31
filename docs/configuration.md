@@ -87,7 +87,7 @@ Run them as `docker compose run --rm -T --no-deps migrate node dist/src/cli.js C
 
 | Command | What it does |
 |---|---|
-| `create-admin EMAIL [ORGANIZATION]` | Creates a platform administrator and, if needed, an organization, `default` unless named. Reads the password from the input |
+| `create-admin EMAIL [ORGANIZATION]` | Creates a platform administrator and, if needed, an organization, `default` unless named. Reads the password from the input. With `--sso-only` there is no password, see [Administrators](server.md#administrators) |
 | `reset-mfa EMAIL` | Lets an administrator who lost the authenticator app set it up again |
 | `migrate` | Applies database migrations. Runs by itself at every start |
 

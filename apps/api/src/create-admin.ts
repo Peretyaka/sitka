@@ -1,9 +1,9 @@
 import { hashPassword } from './auth.js';
 import type { Db } from './db.js';
 
-/** Creates the first platform admin, who owns the given organization. */
-export async function createAdmin(db: Db, email: string, password: string, organization: string) {
-  const password_hash = await hashPassword(password);
+/** Creates a platform admin, who owns the given organization. Without a password they sign in only through SSO. */
+export async function createAdmin(db: Db, email: string, password: string | null, organization: string) {
+  const password_hash = password === null ? null : await hashPassword(password);
   return db.transaction().execute(async (tx) => {
     const user = await tx.insertInto('users').values({ email, name: '', password_hash, is_platform_admin: true })
       .returning('id').executeTakeFirstOrThrow();
