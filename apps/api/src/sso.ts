@@ -69,17 +69,21 @@ export async function findIssuer(p: ProviderConfig): Promise<string> {
   throw first;
 }
 
-export const listProviders = (db: Db) => db.selectFrom('identity_providers').select(['id', 'kind', 'name'])
-  .where('enabled', '=', true).orderBy('name').execute();
+/** Providers that people may use there. */
+const available = (db: Db, contour: Contour) => db.selectFrom('identity_providers')
+  .where('enabled', '=', true).where('place', 'in', ['both', contour === 'admin' ? 'admin' : 'client']);
 
-async function findProvider(db: Db, id: string): Promise<Provider | undefined> {
-  const row = await db.selectFrom('identity_providers').selectAll().where('id', '=', id).where('enabled', '=', true).executeTakeFirst();
+export const listProviders = (db: Db, contour: Contour) => available(db, contour).select(['id', 'kind', 'name'])
+  .orderBy('name').execute();
+
+async function findProvider(db: Db, contour: Contour, id: string): Promise<Provider | undefined> {
+  const row = await available(db, contour).selectAll().where('id', '=', id).executeTakeFirst();
   return row && { ...row, client_secret: unseal(row.client_secret, providerPlace(row.id)).toString() };
 }
 
 /** Starts a sign-in and returns the provider's address to send the browser to. */
 export async function beginSso(db: Db, contour: Contour, baseUrl: string, res: Response, providerId: string, userCode: string | null) {
-  const provider = await findProvider(db, providerId);
+  const provider = await findProvider(db, contour, providerId);
   if (!provider) throw new NotFoundException('not found');
   const config = await configure(provider).catch((error: Error) => {
     log.error(`${provider.name}: ${error.message}`);
@@ -161,7 +165,7 @@ export async function finishSso(
   if (!state || state !== url.searchParams.get('state')) throw new SsoError('expired');
   const saved = await db.deleteFrom(STATES[contour]).where('state_hash', '=', hashToken(state)).returningAll().executeTakeFirst();
   if (saved) known(saved.user_code);
-  const provider = saved && saved.expires_at > new Date() && await findProvider(db, saved.provider_id);
+  const provider = saved && saved.expires_at > new Date() && await findProvider(db, contour, saved.provider_id);
   if (!provider) throw new SsoError('expired');
   try {
     const config = await configure(provider);

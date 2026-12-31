@@ -40,7 +40,7 @@ export class AdminLoginController {
     return {};
   }
 
-  @Get('sso') providers() { return listProviders(this.db); }
+  @Get('sso') providers() { return listProviders(this.db, 'admin'); }
 
   @Post('sso') @HttpCode(200)
   sso(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new Validate(ssoInput)) input: z.infer<typeof ssoInput>) {

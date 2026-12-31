@@ -14,6 +14,7 @@ interface AttemptTable { key: string; count: number; resets_at: Date }
 export interface ProviderTable {
   id: Generated<string>; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; client_secret: string;
   trust_email: Generated<boolean>; enabled: Generated<boolean>; session_days: Generated<number>;
+  place: Generated<'client' | 'admin' | 'both'>;
 }
 
 export interface Database {

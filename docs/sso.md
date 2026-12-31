@@ -50,6 +50,10 @@ Set `ADMIN_URL` to all addresses where you open the panel, for example
 `http://localhost:8421,http://10.255.0.1`, and allow the redirect addresses for them too. The panel still asks for a
 two-factor code of Sitka.
 
+To use a separate application with a stricter policy for the panel, add the service twice, under two names, and choose **Shown in**: one
+for the app, the other for the admin panel. Each application then needs only the redirect address of its own place. The
+account page belongs to the app.
+
 ## Messages
 
 | Message | What to do |

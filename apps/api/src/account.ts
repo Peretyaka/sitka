@@ -26,7 +26,7 @@ export class AccountLoginController {
     return {};
   }
 
-  @Get('sso') providers() { return listProviders(this.db); }
+  @Get('sso') providers() { return listProviders(this.db, 'public'); }
 
   /** The provider sends the browser to the same callback as for devices. */
   @Post('sso') @HttpCode(200)

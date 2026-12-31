@@ -58,7 +58,7 @@ export class DeviceController {
   async show(@Req() req: Request, @Param('code') code: string) {
     return limited(this.db, 'public', { [`code:${clientKey(req.ip)}`]: 30 }, async () => {
       const row = await this.pending(code);
-      return { code: show(row.user_code), name: row.device_name, providers: await listProviders(this.db) };
+      return { code: show(row.user_code), name: row.device_name, providers: await listProviders(this.db, 'public') };
     });
   }
 
