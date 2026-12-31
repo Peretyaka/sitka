@@ -9,6 +9,7 @@ import { AccessController } from './access.js';
 import { ApiKeyController, CurrentKeyController } from './api-keys.js';
 import * as answers from './answers.js';
 import { audit } from './audit.js';
+import { AuthorityController } from './authority.js';
 import { ManagerGuard, CurrentUser, email, hashPassword, newPassword, type User } from './auth.js';
 import { listConnections, page } from './connections.js';
 import { DB, type Database, type Db, type Role } from './db.js';
@@ -258,7 +259,7 @@ export class OrganizationController {
   }
 }
 
-export const adminControllers: Type[] = [AdminLoginController, SecondFactorController, PlatformController, KeyController, RoutingController, AccessController, ApiKeyController, CurrentKeyController, OrganizationController];
+export const adminControllers: Type[] = [AdminLoginController, SecondFactorController, PlatformController, KeyController, RoutingController, AccessController, ApiKeyController, CurrentKeyController, AuthorityController, OrganizationController];
 
 /** Describes the API for scripts. */
 @Controller('v1/openapi.json')

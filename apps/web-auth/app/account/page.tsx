@@ -9,17 +9,21 @@ interface Device {
   networks: { organization: string; network: string; ip: string }[];
 }
 
+interface Authority { id: string; organization: string }
+
 /** People see their own devices and change their own password here. */
 export default function Page() {
   const action = useAction();
   const [account, setAccount] = useState<Account | null>(); // null: not signed in
   const [providers, setProviders] = useState<Provider[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [authorities, setAuthorities] = useState<Authority[]>([]);
   const [changed, setChanged] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [mine, list] = await Promise.all([api<Account>('GET', '/account'), api<Device[]>('GET', '/account/devices')]);
+      const [mine, list, certificates] = await Promise.all([api<Account>('GET', '/account'), api<Device[]>('GET', '/account/devices'), api<Authority[]>('GET', '/account/authorities')]);
+      setAuthorities(certificates);
       setDevices(list);
       setAccount(mine);
     } catch (e) {
@@ -74,6 +78,25 @@ export default function Page() {
             onRemove={() => run(async () => { await api('DELETE', `/account/devices/${d.id}`); await load(); })} />
         ))}
       </section>
+      {authorities.length > 0 && (
+        <section className="card">
+          <h2>HTTPS for sites in .sitka</h2>
+          <p className="muted">
+            On Windows and Linux turn it on in the Sitka app, in the details of a network. On other devices add the certificate of the organization yourself. It works only for names that end with .sitka.
+          </p>
+          {authorities.map((a) => (
+            <div key={a.id} className="device"><b>{a.organization}</b><a href={`/v1/account/authorities/${a.id}`} download>Download the certificate</a></div>
+          ))}
+          <details>
+            <summary>How to add it</summary>
+            <ul>
+              <li>Android: in Settings search for “CA certificate”, choose to install one, agree with the warning and open the file. Browsers use it, most other apps do not.</li>
+              <li>iPhone and iPad: open the file, then Settings → Profile downloaded → Install, and turn it on in General → About → Certificate Trust Settings.</li>
+              <li>Mac: open the file, then in Keychain Access open the certificate and choose Trust → Always Trust.</li>
+            </ul>
+          </details>
+        </section>
+      )}
       <section className="card">
         <h2>Password</h2>
         {account.has_password ? (

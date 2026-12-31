@@ -6,9 +6,11 @@ import type { ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
 import { AccountController, AccountLoginController } from './account.js';
 import { allocateIp, lockNetwork } from './allocate.js';
+import { issue } from './authority.js';
 import {
   ClientGuard, credentials, CurrentUser, isMachine, openSession, SessionHash, type Principal,
 } from './auth.js';
+import { siteKey } from './certificates.js';
 import { checkPassword, signedIn } from './connections.js';
 import { DB, type Database, type Db } from './db.js';
 import { DeviceController } from './device.js';
@@ -17,6 +19,15 @@ import { wireguardKey } from './validation.js';
 
 const loginInput = credentials.extend({ name: z.string().trim().max(100).default('') });
 const joinInput = z.object({ name: z.string().trim().min(1).max(100), public_key: wireguardKey });
+const certificateInput = z.object({
+  public_key: wireguardKey, // tells which node of the caller asks
+  certificate_key: z.string().max(500).transform((value, ctx) => {
+    const key = siteKey(value);
+    if (key) return key;
+    ctx.addIssue({ code: 'custom', message: 'must be a P-256 public key' });
+    return z.NEVER;
+  }),
+});
 const logoutInput = z.object({ public_keys: z.array(wireguardKey).max(1000).default([]) }).prefault({});
 
 @Controller('v1')
@@ -62,7 +73,18 @@ export class ClientController {
   }
 
   @Get('networks') networks(@CurrentUser() user: Principal) {
-    return this.accessible(this.db, user).orderBy('organizations.name').orderBy('networks.name').execute();
+    return this.accessible(this.db, user).leftJoin('certificate_authorities as ca', 'ca.organization_id', 'networks.organization_id')
+      .select('ca.certificate as authority').orderBy('organizations.name').orderBy('networks.name').execute();
+  }
+
+  /** A certificate for sites on a node, with all names that lead to it. */
+  @Post('networks/:id/certificate') @HttpCode(200)
+  async certificate(@CurrentUser() user: Principal, @Param('id') id: string, @Body(new Validate(certificateInput)) input: z.infer<typeof certificateInput>) {
+    const node = await this.db.selectFrom('nodes').innerJoin('active_nodes', 'active_nodes.id', 'nodes.id')
+      .select(['nodes.id', 'nodes.ip', 'nodes.network_id', 'nodes.organization_id'])
+      .where('nodes.network_id', '=', id).where('nodes.public_key', '=', input.public_key).where((eb) => this.owned(eb, user)).executeTakeFirst();
+    if (!node) throw new NotFoundException('not found');
+    return issue(this.db, node, input.certificate_key);
   }
 
   /** Registers a device key in a network. Repeating it with the same key is safe. */

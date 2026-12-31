@@ -96,7 +96,8 @@ services:
       CONNECTION_LOG_DAYS: ${CONNECTION_LOG_DAYS:-90}
     ports: ["127.0.0.1:${ADMIN_PORT:-8421}:3000"]
 
-  # The admin panel in a management network: http://<address of the sitka-admin node>. See README.
+  # The admin panel in a management network: http://<address of the sitka-admin node>.
+  # With HTTPS turned on in DNS of the panel also https://sitka-admin.<network>.sitka. See docs/server.md.
   admin-vpn:
     profiles: [admin-vpn]
     image: ${SITKA_NODE_IMAGE:-sitka-node:dev}
@@ -106,7 +107,7 @@ services:
       target: node
     restart: unless-stopped
     hostname: sitka-admin
-    command: [-forward, 80=api-admin:3000]
+    command: [-forward, 80=api-admin:3000, -https, 443=api-admin:3000]
     environment:
       SITKA_SERVER: *public-url
       SITKA_KEY: ${ADMIN_VPN_KEY:-}

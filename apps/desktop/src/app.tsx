@@ -2,7 +2,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Brand, FadeScroll, Logo, useAction } from '@sitka/ui';
 import { accountKey, host, merge, networkKey, type Account, type State } from '@sitka/ui/local-api';
-import { call, DaemonError, openInBrowser, setTray } from './daemon';
+import { call, DaemonError, openInBrowser, setTray, syncBrowsers } from './daemon';
 import { NetworkCard } from './network';
 import { AddAccount } from './sign-in';
 import { Update } from './update';
@@ -65,6 +65,10 @@ export function App() {
     id: networkKey(n), label: `${n.organization} / ${n.name}${many ? ` (${n.email})` : ''}`, up: !!status,
   })));
   useEffect(() => { setTray(JSON.parse(tray)).catch(() => {}); }, [tray]);
+  // Trust can also end by itself, after signing out or when the organization changes its certificate.
+  const trusted = JSON.stringify([...new Set(state?.networks.filter((n) => n.trusted).map((n) => n.authority))].sort());
+  const known = !!state;
+  useEffect(() => { if (known) syncBrowsers().catch(() => {}); }, [known, trusted]);
 
   if (failure && failure.kind !== 'failed') return <Unavailable failure={failure} />;
   if (!state) return failure ? <main className="center"><Alert>{failure.message}</Alert></main> : null;
@@ -110,7 +114,7 @@ export function App() {
         {shown.length === 0 && <p className="muted">No networks yet. An administrator can give this account access.</p>}
         {shown.map(({ network, status }) => (
           <NetworkCard key={networkKey(network)} network={network} status={status} showAccount={!account && many}
-            busy={busy} onToggle={() => toggle(networkKey(network))} onChange={refresh} />
+            busy={busy} onToggle={() => toggle(networkKey(network))} onChange={refresh} onTrust={reload} />
         ))}
       </main>
     </div>

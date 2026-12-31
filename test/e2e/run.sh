@@ -275,6 +275,28 @@ retry on alice wget -qO- http://10.255.0.1/healthz
 on alice wget -qO- http://10.255.0.1/ | has 'Sitka admin' || die "the admin panel is not served"
 GATE=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(dc --profile admin-vpn ps -q admin-vpn)")
 if on router-a wget -T 3 -qO- "http://$GATE/healthz" 2>/dev/null; then die "the panel is reachable outside the VPN"; fi
+
+step "HTTPS for names in .sitka"
+sitka laptop up office >/dev/null; sitka laptop up management >/dev/null
+https() { on laptop curl -sS -m 5 "https://sitka-admin.management$1.sitka/" 2>&1 || true; }
+if sitka laptop trust management 2>/dev/null; then die "there is nothing to trust yet"; fi
+api POST "/organizations/$ORG1/authority" >/dev/null
+served() { https "" | has 'SSL certificate problem: unable to get local issuer'; } # the node has got its certificate
+retry served
+sitka laptop trust management
+https "" | has 'Sitka admin' || die "the panel over HTTPS: $(https "")"
+https .first | has 'Sitka admin' || die "the full name over HTTPS: $(https .first)"
+sitka laptop trust | has first || die "the list of trusted organizations"
+on laptop mkdir -p /certs
+sitka laptop certificate office /certs | has '^saved: .*office.first.sitka' || die "a certificate for a web server"
+sitka laptop certificate office /certs | has '^unchanged: ' || die "the certificate changes every time"
+sitka laptop untrust office
+served || die "the certificate is still trusted"
+sitka laptop trust office
+sitka laptop logout http://sitka.test alice@home.example
+[ -z "$(on laptop ls /usr/local/share/ca-certificates)" ] || die "the certificate is left after signing out"
+
+step "the panel closes with its key"
 api DELETE "/organizations/$ORG1/keys/$(jq -r .id <<<"$KEYS")" >/dev/null
 closed() { ! on alice wget -T 1 -qO- http://10.255.0.1/healthz; }
 retry closed

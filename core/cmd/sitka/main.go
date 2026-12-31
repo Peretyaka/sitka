@@ -34,6 +34,13 @@ const usage = `usage:
   sitka unuse NETWORK SITE      open it directly again; SITE may be the word all
   sitka exit NETWORK DEVICE     send internet traffic through a device
   sitka exit off                send it directly again
+  sitka trust NETWORK           open sites of its organization in .sitka over HTTPS
+                                without warnings
+  sitka trust                   list such organizations, and add them to the browsers
+                                of this user
+  sitka untrust NETWORK         stop that
+  sitka certificate NETWORK DIRECTORY
+                                write sitka.crt and sitka.key for a web server here
   sitka status                  show connected networks and peers
 
 NETWORK is a name, organization/name, server/organization/name, or id.`
@@ -92,7 +99,39 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Printf("added %s, now run: sitka up NETWORK\n", a.Email)
 	case args[0] == "logout" && n == 2:
-		return call(daemon.Request{Server: args[1], Email: args[2]}, nil)
+		if err := call(daemon.Request{Server: args[1], Email: args[2]}, nil); err != nil {
+			return err
+		}
+		_, err := browsers(ctx, socket)
+		return err
+	case args[0] == "trust" && n == 0:
+		trusted, err := browsers(ctx, socket)
+		for _, a := range trusted {
+			fmt.Fprintf(tw, "%s\t%s\n", a.Organization, a.Server)
+		}
+		return err
+	case (args[0] == "trust" || args[0] == "untrust") && n == 1:
+		if err := call(daemon.Request{Network: args[1]}, nil); err != nil {
+			return err
+		}
+		if _, err := browsers(ctx, socket); err != nil {
+			return err
+		}
+		fmt.Println("done; browsers that are open notice it after a restart")
+	case args[0] == "certificate" && n == 2:
+		var f daemon.SiteFiles
+		if err := call(daemon.Request{Network: args[1]}, &f); err != nil {
+			return err
+		}
+		names, saved, err := saveCertificate(args[2], f)
+		if err != nil {
+			return err
+		}
+		state := "unchanged"
+		if saved {
+			state = "saved"
+		}
+		fmt.Printf("%s: %s\n", state, strings.Join(names, ", "))
 	case args[0] == "accounts" && n == 0:
 		var accounts []client.Account
 		if err := call(daemon.Request{}, &accounts); err != nil {
@@ -222,6 +261,14 @@ func run(ctx context.Context, args []string) error {
 		return errors.New(usage)
 	}
 	return nil
+}
+
+// browsers gives browsers of this user the same authorities as the system has.
+func browsers(ctx context.Context, socket string) (trusted []daemon.Authority, err error) {
+	if err := daemon.Call(ctx, socket, "authorities", daemon.Request{}, &trusted); err != nil {
+		return nil, err
+	}
+	return trusted, syncBrowsers(trusted)
 }
 
 // subnet names what a device shares.

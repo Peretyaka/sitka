@@ -12,7 +12,7 @@ The settings are in `deploy/compose/.env`. After a change run `docker compose up
 | `PUBLIC_DB_PASSWORD` | Database password of the public API |
 | `ADMIN_DB_PASSWORD` | Database password of the admin API |
 | `INTERNAL_SECRET` | Shared by `api-internal` and `coordinator` |
-| `SECRETS_KEY` | Encrypts secrets of sign-in services and two-factor codes. Keep a copy apart from database backups |
+| `SECRETS_KEY` | Encrypts secrets of sign-in services and two-factor codes, and keys of certificate authorities. Keep a copy apart from database backups |
 | `DB_PASSWORD` | Password of the bundled database. Not needed with your own |
 
 ### Addresses

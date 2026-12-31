@@ -95,6 +95,7 @@ nodes: {}
 #    key: ske_...
 #    share: [10.43.0.0/16]
 #    forward: ["5432=db.prod.svc:5432"]
+#    https: ["443=git.prod.svc:3000"]   # with a certificate for names in .sitka, see docs/server.md
 
 # Close the database, the internal and the admin API to the rest of the cluster.
 networkPolicy:

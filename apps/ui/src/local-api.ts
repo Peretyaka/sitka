@@ -1,7 +1,11 @@
 // The local API of the core, see core/internal/daemon. Shared by the desktop and
 // phone apps, so nothing here depends on the DOM.
 export interface Account { server: string; email: string }
-export interface Network extends Account { id: string; name: string; organization: string; cidr: string; up: boolean }
+export interface Network extends Account {
+  id: string; name: string; organization: string; cidr: string; up: boolean;
+  /** The organization has HTTPS for names in .sitka, and whether this device trusts it. */
+  authority?: string; trusted?: boolean;
+}
 export interface Peer {
   name: string; user: string; ip: string; online: boolean; connected: boolean;
   path: string; via?: string; rx: number; tx: number;
@@ -27,7 +31,7 @@ export interface Calls {
   signin: SignIn;
   'signin-wait': Account;
   enroll: Account;
-  logout: null; up: Status; down: null; share: null; unshare: null; use: null; unuse: null; exit: null;
+  logout: null; up: Status; down: null; share: null; unshare: null; use: null; unuse: null; exit: null; trust: null; untrust: null;
 }
 export interface Request { server?: string; email?: string; network?: string; secret?: string; subnet?: string; device?: string; site?: string }
 

@@ -29,7 +29,7 @@ an organization.
 | **Server keys** | Create a key that adds servers to one network. It is shown once |
 | **Routes** | Open subnets, sites and the internet through devices |
 | **Routers** | Make a server a gateway, add devices with plain WireGuard |
-| **DNS** | Add names for addresses of a network and of its routes, also [in your own domain](server.md#names-in-your-own-domain) |
+| **DNS** | Add names for addresses of a network and of its routes, also [in your own domain](server.md#names-in-your-own-domain), and turn on [HTTPS for names in .sitka](server.md#https-for-names-in-sitka) |
 | **API keys** | Let scripts manage the organization, see [API](api.md) |
 | **Connections** | Who signed in and connected to networks, from which device and address |
 | **Log** | Who changed what in the organization |

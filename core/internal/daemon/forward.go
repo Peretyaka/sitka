@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -27,11 +26,11 @@ func (d *Daemon) Forward(ctx context.Context, rule string) error {
 		return err
 	}
 	context.AfterFunc(ctx, func() { ln.Close() })
-	go serveForward(ctx, ln, target, d.inVPN)
+	go serveForward(ctx, networkListener{ln, d.inVPN}, target)
 	return nil
 }
 
-func serveForward(ctx context.Context, ln net.Listener, target string, allowed func(netip.Addr) bool) {
+func serveForward(ctx context.Context, ln net.Listener, target string) {
 	for {
 		in, err := ln.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -40,11 +39,6 @@ func serveForward(ctx context.Context, ln net.Listener, target string, allowed f
 		if err != nil {
 			slog.Warn("forward", "err", err)
 			time.Sleep(100 * time.Millisecond) // e.g. out of file descriptors
-			continue
-		}
-		// Addresses in networks come and go, so listen everywhere and check here.
-		if local := in.LocalAddr().(*net.TCPAddr).AddrPort().Addr().Unmap(); !allowed(local) {
-			in.Close()
 			continue
 		}
 		go func() {

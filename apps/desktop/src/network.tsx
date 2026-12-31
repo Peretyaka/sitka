@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Alert, Form, useAction } from '@sitka/ui';
 import { exitsOf, nobody, peerState, type Network, type Status } from '@sitka/ui/local-api';
-import { call } from './daemon';
+import { call, syncBrowsers } from './daemon';
 
 const INTERNET = '0.0.0.0/0';
 
@@ -15,8 +15,8 @@ function Copy({ text }: { text: string }) {
   return <button className="copy" title="Copy" onClick={copy}><code>{text}</code>{copied && <span role="status"> copied</span>}</button>;
 }
 
-export function NetworkCard({ network: n, status: s, showAccount, busy, onToggle, onChange }: {
-  network: Network; status?: Status; showAccount: boolean; busy: boolean; onToggle: () => void; onChange: () => Promise<void>;
+export function NetworkCard({ network: n, status: s, showAccount, busy, onToggle, onChange, onTrust }: {
+  network: Network; status?: Status; showAccount: boolean; busy: boolean; onToggle: () => void; onChange: () => Promise<void>; onTrust: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const ready = !!s?.ip;
@@ -43,15 +43,19 @@ export function NetworkCard({ network: n, status: s, showAccount, busy, onToggle
           {s.exit_ready ? `Internet traffic goes through ${s.exit}.` : `Internet traffic is blocked: ${s.exit} is not connected.`}
         </p>
       )}
-      {last.current && open && <Details status={last.current} onChange={onChange} />}
+      {last.current && open && <Details network={n} status={last.current} onChange={onChange} onTrust={onTrust} />}
     </section>
   );
 }
 
-function Details({ status: s, onChange }: { status: Status; onChange: () => Promise<void> }) {
+function Details({ network: n, status: s, onChange, onTrust }: { network: Network; status: Status; onChange: () => Promise<void>; onTrust: () => Promise<void> }) {
   const { busy, error, run } = useAction();
   const network = { network: s.id, email: s.email };
   const change = (action: () => Promise<unknown>) => run(() => action().finally(onChange));
+  const trust = () => run(async () => {
+    await call(n.trusted ? 'untrust' : 'trust', network).finally(onTrust);
+    await syncBrowsers();
+  });
   const shared = [...[...s.shared, ...s.shared_sites].map((net) => ({ net, used: true })), ...[...s.offered, ...s.offered_sites].map((net) => ({ net, used: false }))];
   const exits = exitsOf(s);
   return (
@@ -102,6 +106,15 @@ function Details({ status: s, onChange }: { status: Status; onChange: () => Prom
               <span>{x.domain} <span className="muted">{x.names.join(', ') || 'no names yet'}</span></span>
             </label>
           ))}
+        </>
+      )}
+      {n.authority && (
+        <>
+          <h3>HTTPS</h3>
+          <label className="check">
+            <input type="checkbox" checked={!!n.trusted} disabled={busy} onChange={trust} />
+            <span>Trust sites of {n.organization} in .sitka <span className="muted">so that browsers open them without warnings. This adds a certificate of the organization to this computer. It works only for names that end with .sitka, not for other sites. Browsers notice it after a restart.</span></span>
+          </label>
         </>
       )}
       {exits.length > 0 && (

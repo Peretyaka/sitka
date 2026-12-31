@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 /// What the window may ask sitkad for.
-const CALLS: [&str; 14] = [
+const CALLS: [&str; 16] = [
     "accounts",
     "networks",
     "status",
@@ -24,6 +24,8 @@ const CALLS: [&str; 14] = [
     "use",
     "unuse",
     "exit",
+    "trust",
+    "untrust",
 ];
 
 #[tauri::command]
@@ -47,6 +49,24 @@ fn open_in_browser(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Browsers on Linux have their own lists of certificates, one for each user, so the
+/// service cannot change them. The command line tool does it as this user.
+#[tauri::command]
+async fn sync_browsers() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let run = || std::process::Command::new("sitka").arg("trust").output();
+        let out = tauri::async_runtime::spawn_blocking(run)
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("sitka: ").into());
+        }
+    }
+    Ok(())
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -66,6 +86,7 @@ fn main() {
     app.invoke_handler(tauri::generate_handler![
         call,
         open_in_browser,
+        sync_browsers,
         tray::set_tray,
         update::find_update,
         update::install_update

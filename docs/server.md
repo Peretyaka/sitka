@@ -39,8 +39,8 @@ Authentik, Keycloak, Google, GitHub and other sign-in services are added in the 
 ## Backups
 
 Back up the PostgreSQL database and, separately, `SECRETS_KEY` from `.env`. The key encrypts the secrets
-of sign-in services and of two-factor codes. Without it you would have to enter the former again and run
-`reset-mfa` for every administrator. Everything else in the database stays usable.
+of sign-in services and of two-factor codes, and the keys of certificate authorities. Without it you would have to enter the former again, run
+`reset-mfa` for every administrator, and turn HTTPS for names in `.sitka` off and on in each organization. Everything else in the database stays usable.
 
 ## The admin panel over the VPN
 
@@ -59,7 +59,13 @@ The port `localhost:8421` stays as an emergency entrance through SSH.
 
 The VPN encrypts traffic between devices, so plain HTTP is safe on a computer with the Sitka app. If you connect through
 a router with plain WireGuard, the part between your computer and the router stays unencrypted, and browsers show "Not secure"
-in any case. For HTTPS you need a domain of your own. The panel does not have to be open to the internet: the
+in any case.
+
+The shortest way is a name in `.sitka`: turn on [HTTPS for names in .sitka](#https-for-names-in-sitka), let yourself reach
+`sitka-admin` on TCP 443 in **Rules**, and put `https://sitka-admin.management.sitka` first in `ADMIN_URL`, where `management` is
+the name of the network. Every administrator has to trust the certificate on their device.
+
+If devices must not get another certificate, you need a domain of your own. The panel does not have to be open to the internet: the
 certificate authority checks a DNS record instead. This example is for a domain at Cloudflare; Caddy has
 [modules for other DNS services](https://caddyserver.com/docs/modules/) too.
 
@@ -154,6 +160,43 @@ Only the names in the list change. The rest of the domain works as usual, also w
 
 For HTTPS get a certificate for `*.internal.example.com` with a DNS challenge, as for [the panel](#with-https), and give it to
 the web server of the services. Public lists of issued certificates then show only `*.internal.example.com`.
+
+## HTTPS for names in .sitka
+
+Public certificate authorities give no certificates for names such as `git.office.sitka`. An organization can have an authority of
+its own. It can vouch only for names that end with `.sitka`: browsers refuse its certificates for any other site.
+
+1. In the panel, in **DNS**, choose **Turn on HTTPS**.
+2. Publish the site on its server. One of two ways:
+   - Sitka does HTTPS: start the daemon with `-https 443=localhost:3000`, where `localhost:3000` is the address of the service.
+     It gets certificates and renews them by itself. For the service from a package run `sudo systemctl edit sitkad` and add:
+
+     ```ini
+     [Service]
+     ExecStart=
+     ExecStart=sitkad -https 443=localhost:3000
+     ```
+
+     In a container add the option to its command, in the Helm chart it is `https` of a node.
+
+   - Your web server does HTTPS: `sudo sitka certificate NETWORK /etc/nginx/certs` writes `sitka.crt` and `sitka.key` there. Run it
+     every day, for example from cron, and reload the web server after it. A certificate lasts 30 days, and the files change
+     when 20 of them are left.
+3. On each device turn on **Trust sites** in the app, in the details of a network, or run `sitka trust NETWORK`. The steps for
+   phones and other devices are at `https://vpn.example.com/account/`.
+
+The certificate of a server has all names that lead to it, short ones and full ones, and names of addresses in the subnets
+that go through it in **Routes**. Names without `.sitka`, such as `git.office`, open only over HTTP.
+
+Things to know:
+
+- On Linux, Chrome, Chromium and Firefox have their own lists of certificates. Sitka changes them with `certutil`, from the package
+  `libnss3-tools` on Debian and Ubuntu or `nss-tools` on Fedora. For other users of the same computer run `sitka trust` as them.
+- Signing out, `sitka untrust` or turning HTTPS off in the panel takes the certificate away from the system. Browsers on
+  Linux follow the next time the app or the command `sitka` runs.
+- A person in networks of several organizations can trust each of them separately. All of them may vouch for any name in `.sitka`,
+  also for one of another organization. Trust only organizations that you believe.
+- A server that was removed keeps its last certificate for up to 30 days, but names do not lead to it any more.
 
 ## A site through a server
 
