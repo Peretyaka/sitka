@@ -45,8 +45,10 @@ rules.
   password through the API.
 - **SSO**: any OpenID Connect provider (Authentik, Keycloak, Google, GitLab, Entra ID) and GitHub. The first
   sign-in finds the user by a confirmed email, later ones by the identifier at the provider. Authentik and
-  Entra ID do not mark emails as confirmed, so trust in their addresses has to be turned on. Accounts are not
-  created automatically: an administrator adds the person first.
+  Entra ID do not mark emails as confirmed, so trust in their addresses has to be turned on. Accounts are
+  created automatically only for people in groups that a platform administrator has named.
+- The public process applies rules about groups through two functions in the database (`0013_sso_groups.sql`). They run
+  with the rights of the owner but change only what the rules name, so the process itself still cannot change access.
 - Only a platform administrator adds providers, because a provider can vouch for any email.
 - Secrets of providers and TOTP secrets are encrypted in the database (AES-256-GCM) with `SECRETS_KEY`, which is
   not in the database. A copy of the database alone does not reveal them. If the key is lost, the secrets of

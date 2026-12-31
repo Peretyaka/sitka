@@ -13,7 +13,7 @@ setup();
 
 /** A provider that speaks just enough OIDC and GitHub to sign `person` in. */
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-let person: { sub: string; email: string; email_verified?: boolean };
+let person: { sub: string; email: string; email_verified?: boolean; groups?: string[] };
 let forgeNonce = false;
 let idpDown = false;
 let lastScope: string | null;
@@ -23,6 +23,11 @@ const codes = new Map<string, URLSearchParams>();
 
 before(async () => {
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const idToken = (nonce?: string) => {
+    const now = Math.floor(Date.now() / 1000);
+    const input = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: issuer, aud: 'sitka', iat: now, exp: now + 60, nonce, ...person })}`;
+    return `${input}.${createSign('RSA-SHA256').update(input).sign(privateKey).toString('base64url')}`;
+  };
   idp = createServer(async (req, res) => {
     const url = new URL(req.url!, issuer);
     const send = (body: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)); };
@@ -38,7 +43,7 @@ before(async () => {
     if (idpDown) return send({ error: 'temporarily_unavailable' }, 503);
     if (form.get('grant_type') === 'refresh_token') {
       if (form.get('refresh_token') !== refresh.valid) return send({ error: 'invalid_grant' }, 400);
-      return send({ access_token: 'a', token_type: 'bearer', refresh_token: refresh.valid = `r${++refresh.next}` });
+      return send({ access_token: 'a', token_type: 'bearer', id_token: idToken(), refresh_token: refresh.valid = `r${++refresh.next}` });
     }
     const asked = codes.get(form.get('code') ?? '');
     const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
@@ -46,13 +51,9 @@ before(async () => {
       return send({ error: 'invalid_grant' }, 400);
     }
     if (url.pathname === '/login/oauth/access_token') return send({ access_token: 'a', token_type: 'bearer' });
-    const now = Math.floor(Date.now() / 1000);
-    const nonce = forgeNonce ? 'forged' : asked.get('nonce');
-    const input = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: issuer, aud: 'sitka', iat: now, exp: now + 60, nonce, ...person })}`;
-    const signature = createSign('RSA-SHA256').update(input).sign(privateKey).toString('base64url');
     lastScope = asked.get('scope');
     const lasting = lastScope?.includes('offline_access') ? { refresh_token: refresh.valid = `r${++refresh.next}` } : {};
-    send({ access_token: 'a', token_type: 'bearer', id_token: `${input}.${signature}`, ...lasting });
+    send({ access_token: 'a', token_type: 'bearer', id_token: idToken(forgeNonce ? 'forged' : asked.get('nonce')!), ...lasting });
   });
   await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
   issuer = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`;
@@ -238,6 +239,71 @@ test('a provider is asked again about devices', async () => {
   for (const other of [unchecked, password_]) await call(pub, other, 'GET', '/v1/me');
   await sso(pub, '/v1/account/sso', id);
   assert.equal(lastScope, 'openid email profile'); // only devices are checked
+});
+
+test('groups at a provider decide about groups, roles and new accounts', async () => {
+  const root = await adminLogin('root@example.com');
+  await owner.deleteFrom('identity_providers').execute();
+  const add = async (name: string) => (await call(adm, root, 'POST', '/v1/platform/providers', { kind: 'oidc', name, issuer, client_id: 'sitka', client_secret: 'hush', recheck: true })).id;
+  const [id, second] = [await add('Company'), await add('Second')];
+  const org = (await call(adm, root, 'GET', '/v1/me')).organizations[0].id;
+  const path = `/v1/organizations/${org}`;
+  const group = async (name: string) => (await call(adm, root, 'POST', `${path}/groups`, { name })).id as string;
+  const [devs, manual] = [await group('devs'), await group('manual')];
+  const rule = (body: object, want?: number) => call(adm, root, 'POST', '/v1/platform/rules', { provider_id: id, organization_id: org, ...body }, want);
+  await rule({ external: 'Admins', role: 'owner' }, 400);
+  await rule({ external: 'Admins', role: 'admin', group_id: devs }, 400);
+  await rule({ external: 'Admins', role: 'admin' });
+  await rule({ external: 'Developers', group_id: devs });
+  await rule({ external: 'Developers', group_id: devs }, 409);
+  await rule({ external: 'Others', group_id: devs, provider_id: second }, 409);
+  assert.equal((await call(adm, root, 'GET', '/v1/platform/rules')).length, 2);
+
+  const signIn = async () => {
+    const d = await device();
+    const { location } = await sso(pub, `/v1/device/${d.code}/sso`, id);
+    return { location, ...await poll(d.secret) };
+  };
+  const state = async (email: string) => {
+    const member = (await call(adm, root, 'GET', `${path}/members`)).find((m: any) => m.email === email);
+    const groups = (await call(adm, root, 'GET', `${path}/groups`)).filter((g: any) => g.users.includes(member?.id)).map((g: any) => g.name);
+    return [member?.role, ...groups];
+  };
+
+  // Accounts appear only if that is turned on and a rule names a group of the person.
+  person = { sub: 'n1', email: 'New@example.com', email_verified: true, groups: ['Developers'] };
+  assert.match((await signIn()).location!, /no_account/);
+  await call(adm, root, 'PATCH', `/v1/platform/providers/${id}`, { create_accounts: true });
+  person.groups = ['Strangers'];
+  assert.match((await signIn()).location!, /no_account/);
+  person.groups = ['Developers'];
+  const { token, user } = await signIn();
+  assert.deepEqual(await state('new@example.com'), ['member', 'devs']);
+
+  // Later the provider changes what rules name, and only that.
+  await call(adm, root, 'PUT', `${path}/group-members/${manual}/${user.id}`);
+  const recheck = async () => {
+    await owner.updateTable('sessions').set({ checked_at: new Date(0) }).execute();
+    await recheckSessions(publicDb);
+  };
+  person.groups = ['Admins'];
+  await recheck();
+  assert.deepEqual(await state('new@example.com'), ['admin', 'manual']);
+  delete person.groups; // no claim: no groups
+  await recheck();
+  assert.deepEqual(await state('new@example.com'), ['member', 'manual']);
+  await call(pub, token, 'GET', '/v1/me');
+  assert.ok((await call(adm, root, 'GET', `${path}/audit`)).some((e: any) => e.action === 'sso.group.remove' && e.actor === 'new@example.com'));
+
+  // Owners stay, a disabled account does not come back, and the panel sees a new role at once.
+  person = { sub: 'own', email: 'root@example.com', email_verified: true, groups: [] };
+  await signIn();
+  assert.deepEqual(await state('root@example.com'), ['owner']);
+  person = { sub: 'n2', email: 'boss@example.com', email_verified: true, groups: ['Admins'] };
+  assert.equal((await sso(adm, '/v1/sso', id)).location, 'http://app.test/');
+  await call(adm, root, 'PUT', `/v1/platform/users/${user.id}/disabled`);
+  person = { sub: 'n3', email: 'new@example.com', email_verified: true, groups: ['Admins'] };
+  assert.match((await signIn()).location!, /no_account/);
 });
 
 test('the admin API requires a second factor', async () => {

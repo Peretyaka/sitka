@@ -1,6 +1,6 @@
 import { BadGatewayException, Logger, NotFoundException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
 import { cookie, findUser, hashToken, type User } from './auth.js';
@@ -8,6 +8,7 @@ import type { Db, ProviderTable } from './db.js';
 import type { Contour } from './limit.js';
 import { providerPlace, unseal } from './secrets.js';
 
+export type Tokens = oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
 export type Provider = Selectable<ProviderTable>;
 type ProviderConfig = Pick<Provider, 'kind' | 'issuer' | 'client_id' | 'client_secret'>;
 
@@ -118,7 +119,7 @@ export async function beginSso(db: Db, contour: Contour, baseUrl: string, res: R
   return { url: url.href };
 }
 
-interface Profile { subject: string; email?: string }
+interface Profile { subject: string; email?: string; groups?: string[] }
 
 const githubUser = z.object({ id: z.number() });
 const githubEmails = z.array(z.object({ email: z.string(), primary: z.boolean(), verified: z.boolean() }));
@@ -147,12 +148,44 @@ async function oidcProfile(p: Provider, config: oidc.Configuration, tokens: Awai
   return { subject: claims.sub, email: trusted && typeof source.email === 'string' ? source.email : undefined };
 }
 
+export const hasRules = async (db: Db, provider: string) =>
+  await db.selectFrom('provider_rules').select('id').where('provider_id', '=', provider).limit(1).executeTakeFirst() !== undefined;
+
+/**
+ * Groups of the person at the provider. Undefined: it did not say, so nothing may change.
+ * A provider that answers without the claim means that there are no groups.
+ */
+export async function readGroups(config: oidc.Configuration, tokens: Tokens, subject: string): Promise<string[] | undefined> {
+  let source: Record<string, unknown> | undefined = tokens.claims();
+  if (source?.groups === undefined && config.serverMetadata().userinfo_endpoint) {
+    source = { ...source, ...await oidc.fetchUserInfo(config, tokens.access_token, subject) };
+  }
+  if (!source) return undefined;
+  // Entra ID sends a link instead of the groups when there are too many.
+  if (source.groups === undefined && (source._claim_names || source.hasgroups)) {
+    log.error('the provider did not list the groups of a person who is in too many');
+    return undefined;
+  }
+  return [source.groups ?? []].flat().filter((g) => typeof g === 'string');
+}
+
+/** Makes roles and groups of a person follow the provider, as far as its rules go. */
+export const applyRules = (db: Db, provider: string, user: string, groups: string[]) =>
+  sql`SELECT apply_provider_rules(${provider}, ${user}, ${groups}::text[])`.execute(db);
+
+/** An account for somebody new, if the rules let them in. */
+async function createUser(db: Db, provider: Provider, profile: Profile): Promise<User | undefined> {
+  const { rows: [row] } = await sql<{ id: string | null }>`SELECT create_provider_user(${provider.id}, ${profile.email!.trim().toLowerCase()}, ${profile.groups ?? []}::text[]) AS id`.execute(db);
+  return row?.id ? findUser(db, { id: row.id }) : undefined;
+}
+
 /** Finds the account by a known identity or, the first time, by a verified address. */
 async function resolveUser(db: Db, provider: Provider, profile: Profile): Promise<User> {
   const known = await db.selectFrom('user_identities').select('user_id')
     .where('provider_id', '=', provider.id).where('subject', '=', profile.subject).executeTakeFirst();
   if (!known && !profile.email) throw new SsoError('email');
-  const user = await findUser(db, known ? { id: known.user_id } : { email: profile.email!.trim().toLowerCase() });
+  const user = await findUser(db, known ? { id: known.user_id } : { email: profile.email!.trim().toLowerCase() })
+    ?? (known ? undefined : await createUser(db, provider, profile));
   if (!user) throw new SsoError('no_account');
   if (!known) {
     const added = await db.insertInto('user_identities')
@@ -161,6 +194,7 @@ async function resolveUser(db: Db, provider: Provider, profile: Profile): Promis
     // The account belongs to another identity of this provider, e.g. a reissued address.
     if (!added) throw new SsoError('other_identity');
   }
+  if (profile.groups) await applyRules(db, provider.id, user.id, profile.groups);
   return user;
 }
 
@@ -187,7 +221,8 @@ export async function finishSso(
       expectedState: state, pkceCodeVerifier: saved.verifier, ...(github ? {} : { expectedNonce: saved.nonce, idTokenExpected: true }),
     });
     const profile = github ? await githubProfile(provider.issuer, tokens.access_token) : await oidcProfile(provider, config, tokens);
-    const user = await resolveUser(db, provider, profile);
+    if (!github && await hasRules(db, provider.id)) profile.groups = await readGroups(config, tokens, profile.subject);
+    const user = await db.transaction().execute((tx) => resolveUser(tx, provider, profile));
     const wanted = provider.recheck && !github && saved.user_code !== null;
     if (wanted && !tokens.refresh_token) log.warn(`${provider.name} gave no refresh token, so this device will not be checked again`);
     return { user, userCode: saved.user_code, providerId: provider.id, refreshToken: wanted ? tokens.refresh_token : undefined };

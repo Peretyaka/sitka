@@ -16,6 +16,7 @@ export interface ProviderTable {
   id: Generated<string>; kind: 'oidc' | 'github'; name: string; issuer: string; client_id: string; client_secret: string;
   trust_email: Generated<boolean>; enabled: Generated<boolean>; session_days: Generated<number>;
   place: Generated<'client' | 'admin' | 'both'>; recheck: Generated<boolean>;
+  create_accounts: Generated<boolean>;
 }
 
 export interface Database {
@@ -30,6 +31,7 @@ export interface Database {
   attempts: AttemptTable;
   admin_attempts: AttemptTable;
   identity_providers: ProviderTable;
+  provider_rules: { id: Generated<string>; provider_id: string; external: string; organization_id: string; role: 'admin' | 'member' | null; group_id: string | null };
   user_identities: { provider_id: string; subject: string; user_id: string };
   device_signins: { secret_hash: Buffer; user_code: string; device_name: string; user_id: string | null; provider_id: string | null; refresh_token: string | null; expires_at: Date };
   admin_totp: { user_id: string; secret: string; confirmed: Generated<boolean>; last_step: Generated<string | number> };

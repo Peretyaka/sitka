@@ -38,6 +38,7 @@ an organization.
 | **Organizations** | Create an organization |
 | **Users** | Set a password, reset two-factor codes, sign a person out everywhere, disable an account |
 | **Sign-in services** | Add Google, Authentik and others, see [Single sign-on](sso.md) |
+| **Groups of services** | Let groups at a sign-in service decide about members, admins and groups, see [Groups of the service](sso.md#groups-of-the-service) |
 | **Platform log** | Who changed what in the platform |
 
 ## Common tasks
