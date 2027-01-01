@@ -7,6 +7,6 @@
     "test": "node build.mjs"
   },
   "dependencies": {
-    "marked": "^18.4.4"
+    "marked": "^18.4.5"
   }
 }
